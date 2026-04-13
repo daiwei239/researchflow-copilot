@@ -10,22 +10,32 @@ def run_dispatcher_agent(state: ResearchFlowState) -> ResearchFlowState:
 
     # 改动：第一阶段优先根据 document_path 判断是否为文档分析
     if document_path:
-        state["task_type"] = "document_analysis"
+        task_type = "document_analysis"
     # 改动：后面这两个分支先占位，方便以后扩展
     elif "github.com" in user_query or "仓库" in user_query or "repo" in user_query:
-        state["task_type"] = "github_analysis"
+        task_type = "github_analysis"
 
     elif "jd" in user_query or "岗位" in user_query or "实习要求" in user_query:
-        state["task_type"] = "jd_analysis"
+        task_type = "jd_analysis"
 
     else:
-        state["task_type"] = "unknown"
+        task_type = "unknown"
 
 
-    state["messages"].append({
-        "role": "system",
-        "content": f"DispatcherAgent: 已识别任务类型为 {state['task_type']}。"
-    })
+    # state["messages"].append({
+    #     "role": "system",
+    #     "content": f"DispatcherAgent: 已识别任务类型为 {state['task_type']}。"
+    # })
 
-    return state
+    # return state
+
+    return{
+        "task_type":task_type,
+        "messages": [
+            {
+                "role": "system",
+                "content": f"DispatcherAgent: 已识别任务类型为 {task_type}。"
+            }
+        ],
+    }
 

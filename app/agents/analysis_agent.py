@@ -15,12 +15,21 @@ def run_analysis_agent(state:ResearchFlowState)->ResearchFlowState:
 
     # 改动：没有检索上下文时，直接返回，避免空跑模型
     if not retrieved_context.strip():
-        state["analysis_result"] = "未检索到可用上下文，暂时无法完成分析。"
-        state["messages"].append({
-            "role": "system",
-            "content": "AnalysisAgent: retrieved_context 为空，未执行模型分析。"
-        })
-        return state
+        # state["analysis_result"] = "未检索到可用上下文，暂时无法完成分析。"
+        # state["messages"].append({
+        #     "role": "system",
+        #     "content": "AnalysisAgent: retrieved_context 为空，未执行模型分析。"
+        # })
+        # return state
+        return {
+            "analysis_result": "未检索到可用上下文，暂时无法完成分析。",
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "AnalysisAgent: retrieved_context 为空，未执行模型分析。"
+                }
+            ],
+        }
     
     config = get_config()
     client = OpenAI(
@@ -58,20 +67,40 @@ def run_analysis_agent(state:ResearchFlowState)->ResearchFlowState:
             temperature=0.2,
         )
         analysis_result = response.choices[0].message.content or ""
-        state["analysis_result"] = analysis_result
+        # state["analysis_result"] = analysis_result
 
-        state["messages"].append({
-            "role": "system",
-            "content": f"AnalysisAgent: 已完成模型分析，analysis_result 长度为 {len(analysis_result)}。"
-        })
+        # state["messages"].append({
+        #     "role": "system",
+        #     "content": f"AnalysisAgent: 已完成模型分析，analysis_result 长度为 {len(analysis_result)}。"
+        # })
+        return {
+            "analysis_result": analysis_result,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": f"AnalysisAgent: 已完成模型分析，analysis_result 长度为 {len(analysis_result)}。"
+                }
+            ],
+        }
 
     except Exception as e:
-            state["analysis_result"] = f"AnalysisAgent 调用模型失败：{str(e)}"
-            state["messages"].append({
-                "role": "system",
-                "content": f"AnalysisAgent: 调用模型失败，错误信息：{str(e)}"
-            })
-    return state
+            # state["analysis_result"] = f"AnalysisAgent 调用模型失败：{str(e)}"
+            # state["messages"].append({
+            #     "role": "system",
+            #     "content": f"AnalysisAgent: 调用模型失败，错误信息：{str(e)}"
+            # })
+        error_text = f"AnalysisAgent 调用模型失败：{str(e)}"
+        return {
+            "analysis_result": error_text,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": f"AnalysisAgent: 调用模型失败，错误信息：{str(e)}"
+                }
+            ],
+        }
+
+    # return state
 
 
 

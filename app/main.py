@@ -1,44 +1,29 @@
-from app.agents.dispatcher import run_dispatcher_agent
-from app.config import ensure_directories, get_config
+from app.config import ensure_directories
 from app.workflow.state import build_initial_state
-from app.agents.retrieval_agent import run_retrieval_agent
-from app.agents.analysis_agent import run_analysis_agent
-from app.agents.report_agent import run_report_agent
+from app.workflow.graph import build_graph
 
 
 def main() -> None:
     ensure_directories()
 
-    config = get_config()
     state = build_initial_state(
-        user_query="帮我总结一下这篇文档的核心方法和优缺点",
+        user_query="帮我总结一下作者的心情",
         document_path="data/uploads/demo.pdf",
     )
 
-    print("=== 当前配置 ===")
-    print(config)
+    app = build_graph()
+    print("=== Mermaid 流程图 ===")
+    print(app.get_graph().draw_mermaid())
+    final_state = app.invoke(state)
 
-    print("\n=== 初始状态 ===")
-    print(state)
-
-    state = run_dispatcher_agent(state)
-
-    print("\n=== DispatcherAgent 执行后 ===")
-    print(f"task_type = {state['task_type']}")
-
-    # 改动：当前第一版只支持 document_analysis
-    if state["task_type"] == "document_analysis":
-        state = run_retrieval_agent(state)
-        state = run_analysis_agent(state)
-        state = run_report_agent(state)
-    else:
-        state["final_report"] = f"# 分析报告\n\n当前暂不支持任务类型：{state['task_type']}"
+    print("=== 最终 task_type ===")
+    print(final_state["task_type"])
 
     print("\n=== final_report ===")
-    print(state["final_report"])
+    print(final_state["final_report"])
 
     print("\n=== messages ===")
-    for msg in state["messages"]:
+    for msg in final_state["messages"]:
         print(msg)
 
 
