@@ -83,3 +83,58 @@ def score_chunk(query: str, chunk: str) -> int:
             score += len(gram)
 
     return score
+
+def retrieve_relevant_chunks(
+    query: str,
+    text: str,
+    top_k: int = 3,
+    chunk_size: int = 300,
+    overlap: int = 60,
+) -> Tuple[List[str], List[Tuple[int, str]]]:
+    """
+    从全文里检索最相关的 top_k 个 chunk。
+    返回：
+    1. 选中的 chunk 列表
+    2. 所有 chunk 的打分结果（方便调试）
+    """
+    chunks = split_text_into_chunks(
+        text,
+        chunk_size=chunk_size,
+        overlap=overlap,
+    )
+
+    if not chunks:
+        return [], []
+
+    scored_chunks = [(score_chunk(query, chunk), chunk) for chunk in chunks]
+
+    # 改动：按分数从高到低排序
+    scored_chunks.sort(key=lambda x: x[0], reverse=True)
+
+    selected_chunks = [chunk for score, chunk in scored_chunks[:top_k] if chunk]
+
+    # 改动：如果所有分数都很低（甚至全是 0），那就退回取前 top_k 块
+    if not any(score > 0 for score, _ in scored_chunks[:top_k]):
+        selected_chunks = chunks[:top_k]
+
+    return selected_chunks, scored_chunks
+
+def build_retrieved_context(
+    query: str,
+    text: str,
+    top_k: int = 3,
+    chunk_size: int = 300,
+    overlap: int = 60,
+) -> str:
+    """
+    给 AnalysisAgent 用的最终检索上下文。
+    """
+    selected_chunks, _ = retrieve_relevant_chunks(
+        query=query,
+        text=text,
+        top_k=top_k,
+        chunk_size=chunk_size,
+        overlap=overlap,
+    )
+
+    return "\n\n".join(selected_chunks)
