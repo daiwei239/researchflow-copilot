@@ -1,0 +1,8 @@
+langgraph
+langchain
+langchain-openai
+chromadb
+pypdf
+fastapi
+uvicorn
+python-dotenv
