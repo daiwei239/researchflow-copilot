@@ -1,3 +1,4 @@
+from app.agents.retrieval_agent import run_retrieval_agent
 from app.config import ensure_directories, get_config
 from app.tools.document_parser import parse_pdf_text
 from app.tools.retriever import build_retrieved_context, retrieve_relevant_chunks
@@ -16,44 +17,16 @@ def main()->None:
     print("\n=== 初始状态 ===")
     print(state)
 
-    # 改动：测试 document_parser 是否能正常读取 PDF
-    if state["document_path"] is not None:
-        print("\n=== 开始解析 PDF ===")
-        full_text = parse_pdf_text(state["document_path"])
+    state = run_retrieval_agent(state)
 
-        print("\n=== PDF 前 1000 个字符预览 ===")
-        print(full_text[:100])
+    print("\n=== RetrievalAgent 执行后 state ===")
+    print(f"retrieved_context 前 800 个字符:\n{state['retrieved_context'][:800]}")
+    print(f"\nretrieved_context 总字符数: {len(state['retrieved_context'])}")
 
-        print("\n=== PDF 总字符数 ===")
-        print(len(full_text))
-        selected_chunks,scored_chunks = retrieve_relevant_chunks(
-            query=state["user_query"],
-            text=full_text,
-            top_k=3,
-            chunk_size=300,
-            overlap=60,
-        )
-
-        # 这个上面是这个的子部分，下面这个包含了上面部分
-        state["retrieved_context"] = build_retrieved_context(
-            query=state["user_query"],
-            text=full_text,
-            top_k=3,
-            chunk_size=300,
-            overlap=60,
-        )
-
-        print("\n=== Top 3 Chunk 分数 ===")
-        for i, (score, chunk) in enumerate(scored_chunks[:3], start=1):
-            print(f"\n--- Chunk {i} | score = {score} ---")
-            print(chunk[:200])
-
-        print("\n=== 写入 state 的 retrieved_context 预览 ===")
-        print(state["retrieved_context"][:800])
-
-        print("\n=== retrieved_context 总字符数 ===")
-        print(len(state["retrieved_context"]))
-
+    print("\n=== messages ===")
+    for msg in state["messages"]:
+        print(msg)
+    
 
 if __name__ == "__main__":
     main()
