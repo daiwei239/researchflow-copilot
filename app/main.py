@@ -1,3 +1,4 @@
+from app.agents.analysis_agent import run_analysis_agent
 from app.agents.retrieval_agent import run_retrieval_agent
 from app.config import ensure_directories, get_config
 from app.tools.document_parser import parse_pdf_text
@@ -22,6 +23,11 @@ def main()->None:
     print("\n=== RetrievalAgent 执行后 state ===")
     print(f"retrieved_context 前 800 个字符:\n{state['retrieved_context'][:800]}")
     print(f"\nretrieved_context 总字符数: {len(state['retrieved_context'])}")
+
+    state = run_analysis_agent(state)
+
+    print("\n=== AnalysisAgent 执行后 ===")
+    print(state["analysis_result"])
 
     print("\n=== messages ===")
     for msg in state["messages"]:
