@@ -32,3 +32,28 @@ graph TD;
         classDef last fill:#bfb6fc
 ```
 
+## 第二阶段
+
+```mermaid
+graph TD;
+        __start__([<p>__start__</p>]):::first
+        dispatcher(dispatcher)
+        retrieval(retrieval)
+        analysis(analysis)
+        jd_analysis(jd_analysis)
+        report(report)
+        unsupported(unsupported)
+        __end__([<p>__end__</p>]):::last
+        __start__ --> dispatcher;
+        analysis --> report;
+        dispatcher -.-> jd_analysis;
+        dispatcher -.-> retrieval;
+        dispatcher -.-> unsupported;
+        jd_analysis --> report;
+        retrieval --> analysis;
+        report --> __end__;
+        unsupported --> __end__;
+        classDef default fill:#f2f0ff,line-height:1.2
+        classDef first fill-opacity:0
+        classDef last fill:#bfb6fc
+```

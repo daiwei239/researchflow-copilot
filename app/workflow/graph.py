@@ -1,5 +1,6 @@
 from langgraph.graph import StateGraph, START, END
 
+from app.agents.jd_analysis_agent import run_jd_analysis_agent
 from app.workflow.state import ResearchFlowState
 from app.agents.dispatcher import run_dispatcher_agent
 from app.agents.retrieval_agent import run_retrieval_agent
@@ -16,6 +17,8 @@ def route_after_dispatcher(state: ResearchFlowState) -> str:
 
     if task_type == "document_analysis":
         return "retrieval"
+    if task_type =="jd_analysis":
+        return "jd_analysis"
 
     return "unsupported"
 
@@ -41,6 +44,7 @@ def build_graph():
     graph.add_node("dispatcher", run_dispatcher_agent)
     graph.add_node("retrieval", run_retrieval_agent)
     graph.add_node("analysis", run_analysis_agent)
+    graph.add_node("jd_analysis",run_jd_analysis_agent)
     graph.add_node("report", run_report_agent)
     graph.add_node("unsupported", run_unsupported_task)
 
@@ -52,12 +56,18 @@ def build_graph():
         route_after_dispatcher,
         {
             "retrieval":"retrieval",
+            "jd_analysis":"jd_analysis",
             "unsupported":"unsupported",
         }
     )
-    graph.add_edge("dispatcher", "retrieval")
+    
     graph.add_edge("retrieval", "analysis")
     graph.add_edge("analysis", "report")
+    
+
+   
+    graph.add_edge("jd_analysis","report")
+
     graph.add_edge("report", END)
 
     graph.add_edge("unsupported",END)
