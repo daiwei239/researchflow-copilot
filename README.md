@@ -240,6 +240,36 @@ researchflow-copilot/
 pip install -r requirements.txt
 ```
 
+## Demo
+
+当前版本支持 3 类任务：
+
+- `document`：技术文档分析
+- `jd`：岗位 JD 分析
+- `github`：GitHub 仓库分析
+
+---
+
+
+
+
+
+```bash
+python -m app.main --task document
+python -m app.main --task jd
+python -m app.main --task github
+```
+
+指定自定义 PDF 文件：
+
+```bash
+python -m app.main --task document --document-path data/uploads/your_file.pdf
+python -m app.main --task github --repo-url https://github.com/shareAI-lab/learn-claude-code
+python -m app.main --task github --repo-url https://github.com/shareAI-lab/learn-claude-code --query "请帮我分析这个仓库的定位、技术栈、学习价值以及是否适合写进简历。"
+
+```
+
+
 ```mermaid
 graph TD;
         __start__([<p>__start__</p>]):::first
