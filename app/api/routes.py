@@ -1,8 +1,16 @@
+from pathlib import Path
 from typing import Literal, Optional
+from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
+from app.config import get_config
+from app.storage.history_store import (
+    get_analysis_record,
+    list_analysis_records,
+    save_analysis_record,
+)
 from app.workflow.graph import build_graph
 from app.workflow.state import build_initial_state
 
@@ -19,13 +27,92 @@ class AnalyzeRequest(BaseModel):
 
 
 class AnalyzeResponse(BaseModel):
+    record_id: int
     task_type: str
     final_report: str
     messages: list[dict]
 
 
+class HistoryListItem(BaseModel):
+    id: int
+    task_type: str
+    user_query: str
+    document_path: Optional[str] = None
+    source_text: Optional[str] = None
+    repo_url: Optional[str] = None
+    created_at: str
+
+
+class HistoryDetailResponse(BaseModel):
+    id: int
+    task_type: str
+    user_query: str
+    document_path: Optional[str] = None
+    source_text: Optional[str] = None
+    repo_url: Optional[str] = None
+    final_report: str
+    messages: list[dict]
+    created_at: str
+
+
+def _run_workflow(state) -> AnalyzeResponse:
+    app = build_graph()
+    final_state = app.invoke(state)
+
+    record_id = save_analysis_record(
+        task_type=final_state["task_type"],
+        user_query=final_state["user_query"],
+        document_path=final_state.get("document_path"),
+        source_text=final_state.get("source_text"),
+        repo_url=final_state.get("repo_url"),
+        final_report=final_state["final_report"],
+        messages=final_state["messages"],
+    )
+
+    return AnalyzeResponse(
+        record_id=record_id,
+        task_type=final_state["task_type"],
+        final_report=final_state["final_report"],
+        messages=final_state["messages"],
+    )
+
+
+def _save_uploaded_pdf(file: UploadFile) -> str:
+    """
+    保存上传的 PDF 文件到 data/uploads，并返回保存后的文件路径。
+    """
+    config = get_config()
+    upload_dir = Path(config.upload_dir)
+    upload_dir.mkdir(parents=True, exist_ok=True)
+
+    original_name = file.filename or "uploaded.pdf"
+    suffix = Path(original_name).suffix.lower()
+
+    if suffix != ".pdf":
+        raise HTTPException(status_code=400, detail="当前仅支持上传 PDF 文件。")
+
+    safe_name = f"{uuid4().hex}_{Path(original_name).name}"
+    save_path = upload_dir / safe_name
+
+    try:
+        content = file.file.read()
+        save_path.write_bytes(content)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"保存上传文件失败：{str(e)}")
+    finally:
+        file.file.close()
+
+    return str(save_path)
+
+
 @router.post("/analyze", response_model=AnalyzeResponse)
 def analyze(request: AnalyzeRequest) -> AnalyzeResponse:
+    """
+    原有 JSON 接口：
+    - document: 传 document_path
+    - jd: 传 source_text
+    - github: 传 repo_url
+    """
     if request.task == "document":
         if not request.document_path:
             raise HTTPException(status_code=400, detail="document 任务需要 document_path。")
@@ -56,11 +143,38 @@ def analyze(request: AnalyzeRequest) -> AnalyzeResponse:
     else:
         raise HTTPException(status_code=400, detail="不支持的任务类型。")
 
-    app = build_graph()
-    final_state = app.invoke(state)
+    return _run_workflow(state)
 
-    return AnalyzeResponse(
-        task_type=final_state["task_type"],
-        final_report=final_state["final_report"],
-        messages=final_state["messages"],
+
+@router.post("/analyze-document-upload", response_model=AnalyzeResponse)
+def analyze_document_upload(
+    file: UploadFile = File(...),
+    query: str = Form("帮我总结一下这篇文档的核心方法和优缺点"),
+) -> AnalyzeResponse:
+    """
+    上传 PDF 文件并执行 document_analysis。
+    适合 Swagger / 前端 / 表单上传场景。
+    """
+    saved_path = _save_uploaded_pdf(file)
+
+    state = build_initial_state(
+        user_query=query,
+        document_path=saved_path,
     )
+
+    return _run_workflow(state)
+
+
+@router.get("/history", response_model=list[HistoryListItem])
+def get_history(limit: int = Query(20, ge=1, le=100)) -> list[HistoryListItem]:
+    records = list_analysis_records(limit=limit)
+    return [HistoryListItem(**record) for record in records]
+
+
+@router.get("/history/{record_id}", response_model=HistoryDetailResponse)
+def get_history_detail(record_id: int) -> HistoryDetailResponse:
+    record = get_analysis_record(record_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="记录不存在。")
+
+    return HistoryDetailResponse(**record)

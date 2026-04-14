@@ -26,63 +26,63 @@ def run_report_agent(state: ResearchFlowState) -> dict:
 
         if state["task_type"] == "document_analysis":
             final_report = f"""# 文档分析报告
-            ## 摘要
-            {data.get("summary", "未提供")}
+## 摘要
+{data.get("summary", "未提供")}
 
-            ## 核心方法
-            {data.get("core_method", "未提供")}
+## 核心方法
+{data.get("core_method", "未提供")}
 
-            ## 优点
-            {data.get("strengths", "未提供")}
+## 优点
+{data.get("strengths", "未提供")}
 
-            ## 局限
-            {data.get("limitations", "未提供")}
+## 局限
+{data.get("limitations", "未提供")}
 
-            ## 针对用户问题的结论
-            {data.get("conclusion", "未提供")}
-            """.strip()
+## 针对用户问题的结论
+{data.get("conclusion", "未提供")}
+""".strip()
 
         elif state["task_type"] == "jd_analysis":
             final_report = f"""# 岗位 JD 分析报告
 
-        ## 岗位概述
-        {data.get("job_overview", "未提供")}
+## 岗位概述
+{data.get("job_overview", "未提供")}
 
-        ## 核心技术要求
-        {data.get("core_requirements", "未提供")}
+## 核心技术要求
+{data.get("core_requirements", "未提供")}
 
-        ## 加分项
-        {data.get("bonus_points", "未提供")}
+## 加分项
+{data.get("bonus_points", "未提供")}
 
-        ## 这个岗位最看重的能力
-        {data.get("most_important_ability", "未提供")}
+## 这个岗位最看重的能力
+{data.get("most_important_ability", "未提供")}
 
-        ## 针对当前用户的准备建议
-        {data.get("prep_advice", "未提供")}
-        """.strip()
+## 针对当前用户的准备建议
+{data.get("prep_advice", "未提供")}
+""".strip()
 
 
         elif state["task_type"] == "github_analysis":
             final_report = f"""# GitHub 仓库分析报告
 
-        ## 项目概述
-        {data.get("project_summary", "未提供")}
+## 项目概述
+{data.get("project_summary", "未提供")}
 
-        ## 技术栈
-        {data.get("tech_stack", "未提供")}
+## 技术栈
+{data.get("tech_stack", "未提供")}
 
-        ## Agent / RAG / Workflow / Memory 能力
-        {data.get("agent_features", "未提供")}
+## Agent / RAG / Workflow / Memory 能力
+{data.get("agent_features", "未提供")}
 
-        ## 适合学习的原因
-        {data.get("learning_value", "未提供")}
+## 适合学习的原因
+{data.get("learning_value", "未提供")}
 
-        ## 是否适合写进简历
-        {data.get("resume_value", "未提供")}
+## 是否适合写进简历
+{data.get("resume_value", "未提供")}
 
-        ## 局限与注意点
-        {data.get("limitations", "未提供")}
-        """.strip()
+## 局限与注意点
+{data.get("limitations", "未提供")}
+""".strip()
         else:
             final_report = f"# 分析报告\n\n{analysis_result}"
 

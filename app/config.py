@@ -10,6 +10,7 @@ class ProjectConfig:
     base_url: str
     upload_dir: str
     vector_store_dir: str
+    history_db_path: str
     default_task_type: str = "unknown"
 
 
@@ -20,9 +21,14 @@ def get_config()->ProjectConfig:
         base_url=os.getenv("BASE_URL","https://open.bigmodel.cn/api/paas/v4"),
         upload_dir=os.getenv("UPLOAD_DIR","data/uploads"),
         vector_store_dir=os.getenv("VECTOR_STORE_DIR","data/vector_store"),
+        history_db_path = os.getenv("HISTORY_DB_PATH","data/history.db"),
     )
 
 def ensure_directories()->None:
     config = get_config()
     os.makedirs(config.upload_dir,exist_ok = True)
     os.makedirs(config.vector_store_dir,exist_ok = True)
+    # 改动：确保 history.db 所在目录存在
+    history_db_dir = os.path.dirname(config.history_db_path)
+    if history_db_dir:
+        os.makedirs(history_db_dir, exist_ok=True)

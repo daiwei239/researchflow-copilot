@@ -1,2 +1,12 @@
 /.env
 /.venv
+/.app/__pycache__
+
+app/storage/__pycache__/
+.gitignore
+app/api/__pycache__/
+data/uploads/
+app/__pycache__/
+app/agents/__pycache__/
+data/history.db
+app/__pycache__/config.cpython-312.pyc
