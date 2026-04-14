@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from app.config import ensure_directories
 from app.workflow.state import build_initial_state
 from app.workflow.graph import build_graph
@@ -34,7 +36,14 @@ def main() -> None:
     print("=== Mermaid 流程图 ===")
     print(app.get_graph().draw_mermaid())
     final_state = app.invoke(state)
+    # 改动：自动保存最终报告到 outputs 目录
+    output_dir = Path("outputs")
+    output_dir.mkdir(parents=True, exist_ok=True)
 
+    report_path = output_dir / f"{final_state['task_type']}_report.md"
+    report_path.write_text(final_state["final_report"], encoding="utf-8")
+
+    print(f"\n=== 报告已保存到 ===\n{report_path}")
     print("=== 最终 task_type ===")
     print(final_state["task_type"])
 

@@ -1,24 +1,18 @@
 from app.workflow.state import ResearchFlowState
+import json
 
-def run_report_agent(state: ResearchFlowState) -> ResearchFlowState:
+def run_report_agent(state: ResearchFlowState) -> dict:
     """
-    ReportAgent:
-    1. 从 state 中读取 analysis_result
-    2. 整理成最终报告
-    3. 写回 state["final_report"]
+    ReportAgent（LangGraph 推荐风格）:
+    1. 读取 analysis_result（JSON 字符串）
+    2. 根据 task_type 转成统一 Markdown
+    3. 返回增量更新 dict
     """
     analysis_result = state["analysis_result"]
 
-    # 改动：如果 analysis_result 为空，直接返回一个兜底报告
     if not analysis_result.strip():
-        # state["final_report"] = "# 分析报告\n\n当前没有可用的分析结果。"
-        # state["messages"].append({
-        #     "role": "system",
-        #     "content": "ReportAgent: analysis_result 为空，生成了兜底报告。"
-        # })
-        # return state
         return {
-            "final_report": final_report,
+            "final_report": "# 分析报告\n\n当前没有可用的分析结果。",
             "messages": [
                 {
                     "role": "system",
@@ -26,25 +20,67 @@ def run_report_agent(state: ResearchFlowState) -> ResearchFlowState:
                 }
             ],
         }
-    
-    final_report = f"""# 文档分析报告
 
-    {analysis_result}
-    """.strip()
-    # state["final_report"] = final_report
+    try:
+        data = json.loads(analysis_result)
 
-    # state["messages"].append({
-    #     "role": "system",
-    #     "content": f"ReportAgent: 已生成最终报告，final_report 长度为 {len(final_report)}。"
-    # })
-    return {
-        "final_report": final_report,
-        "messages": [
-            {
-                "role": "system",
-                "content": f"ReportAgent: 已生成最终报告，final_report 长度为 {len(final_report)}。"
-            }
-        ],
-    }
+        if state["task_type"] == "document_analysis":
+            final_report = f"""# 文档分析报告
+            ## 摘要
+            {data.get("summary", "未提供")}
 
-    # return state
+            ## 核心方法
+            {data.get("core_method", "未提供")}
+
+            ## 优点
+            {data.get("strengths", "未提供")}
+
+            ## 局限
+            {data.get("limitations", "未提供")}
+
+            ## 针对用户问题的结论
+            {data.get("conclusion", "未提供")}
+            """.strip()
+
+        elif state["task_type"] == "jd_analysis":
+            final_report = f"""# 岗位 JD 分析报告
+
+        ## 岗位概述
+        {data.get("job_overview", "未提供")}
+
+        ## 核心技术要求
+        {data.get("core_requirements", "未提供")}
+
+        ## 加分项
+        {data.get("bonus_points", "未提供")}
+
+        ## 这个岗位最看重的能力
+        {data.get("most_important_ability", "未提供")}
+
+        ## 针对当前用户的准备建议
+        {data.get("prep_advice", "未提供")}
+        """.strip()
+
+        else:
+            final_report = f"# 分析报告\n\n{analysis_result}"
+
+        return {
+            "final_report": final_report,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": f"ReportAgent: 已生成最终报告，final_report 长度为 {len(final_report)}。"
+                }
+            ],
+        }
+
+    except Exception as e:
+        return {
+            "final_report": f"# 分析报告\n\n{analysis_result}",
+            "messages": [
+                {
+                    "role": "system",
+                    "content": f"ReportAgent: JSON 解析失败，已退回原始文本输出。错误信息：{str(e)}"
+                }
+            ],
+        }
