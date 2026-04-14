@@ -23,11 +23,16 @@ class ResearchFlowState(TypedDict):
     messages:Annotated[list[Message],operator.add]
     # 原始输入文本，给jd分析这种场景用
     source_text:Optional[str] = None
+    # github仓库链接（加入到github_analysis用）
+    repo_url:Optional[str]
+    # 抓取到的readme内容 
+    repo_readme:str
 
 def build_initial_state(
         user_query:str,
         document_path:Optional[str]=None,
-        source_text:Optional[str] = None
+        source_text:Optional[str] = None,
+        repo_url:Optional[str] = None
 )->ResearchFlowState:
     return{
     "user_query": user_query,
@@ -37,5 +42,7 @@ def build_initial_state(
     "retrieved_context": "",
     "analysis_result": "",
     "final_report": "",
+    "repo_url":repo_url,
+    "repo_readme":"",
     "messages": [],  
     }

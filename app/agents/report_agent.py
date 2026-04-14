@@ -61,6 +61,28 @@ def run_report_agent(state: ResearchFlowState) -> dict:
         {data.get("prep_advice", "未提供")}
         """.strip()
 
+
+        elif state["task_type"] == "github_analysis":
+            final_report = f"""# GitHub 仓库分析报告
+
+        ## 项目概述
+        {data.get("project_summary", "未提供")}
+
+        ## 技术栈
+        {data.get("tech_stack", "未提供")}
+
+        ## Agent / RAG / Workflow / Memory 能力
+        {data.get("agent_features", "未提供")}
+
+        ## 适合学习的原因
+        {data.get("learning_value", "未提供")}
+
+        ## 是否适合写进简历
+        {data.get("resume_value", "未提供")}
+
+        ## 局限与注意点
+        {data.get("limitations", "未提供")}
+        """.strip()
         else:
             final_report = f"# 分析报告\n\n{analysis_result}"
 

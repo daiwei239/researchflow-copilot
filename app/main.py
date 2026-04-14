@@ -28,10 +28,14 @@ def main() -> None:
     4. 具备良好的学习能力和沟通能力。
     """.strip()
 
+    # state = build_initial_state(
+    #     user_query="请帮我提取这个岗位的核心要求，并给我一份接下来两个月的准备重点。",
+    #     source_text=jd_text,
+    # )
     state = build_initial_state(
-        user_query="请帮我提取这个岗位的核心要求，并给我一份接下来两个月的准备重点。",
-        source_text=jd_text,
-    )
+    user_query="请帮我分析这个仓库的定位、技术栈、是否包含 agent 能力，以及它是否适合拿来学习和写进简历。",
+    repo_url="https://github.com/shareAI-lab/learn-claude-code",
+)
     app = build_graph()
     print("=== Mermaid 流程图 ===")
     print(app.get_graph().draw_mermaid())

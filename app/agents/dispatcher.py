@@ -8,12 +8,17 @@ def run_dispatcher_agent(state: ResearchFlowState) -> ResearchFlowState:
     user_query = state["user_query"].lower()
     document_path = state["document_path"]
     source_text = state["source_text"]
+    repo_url = state["repo_url"]
 
     # 改动：第一阶段优先根据 document_path 判断是否为文档分析
     if document_path:
         task_type = "document_analysis"
     elif source_text and source_text.strip():
         task_type = "jd_analysis"
+
+    elif repo_url and repo_url.strip():
+        task_type = "github_analysis"
+
     # 改动：后面这两个分支先占位，方便以后扩展
     elif "github.com" in user_query or "仓库" in user_query or "repo" in user_query:
         task_type = "github_analysis"
