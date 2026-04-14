@@ -1,4 +1,5 @@
 import os
+import re
 from hashlib import md5
 from typing import Any
 
@@ -37,6 +38,74 @@ def split_text_into_chunks(text: str) -> list[str]:
     chunks = splitter.split_text(text)
     return [chunk.strip() for chunk in chunks if chunk.strip()]
 
+def normalize_text(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def build_query_ngrams(query: str, min_n: int = 2, max_n: int = 4) -> set[str]:
+    """
+    给 rerank 用的轻量 query n-gram 提取。
+    兼容中英文混合场景，先做一个低成本 lexical signal。
+    """
+    query = normalize_text(query)
+    query = re.sub(r"[^\w\u4e00-\u9fff]", "", query)
+
+    ngrams = set()
+    for n in range(min_n, max_n + 1):
+        if len(query) < n:
+            continue
+        for i in range(len(query) - n + 1):
+            gram = query[i:i + n]
+            if gram.strip():
+                ngrams.add(gram)
+    return ngrams
+
+
+def rerank_retrieved_chunks(
+    query: str,
+    documents: list[str],
+    distances: list[float],
+    final_k: int,
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """
+    轻量 rerank：
+    - embedding 检索负责粗召回
+    - lexical n-gram 命中负责精排序
+    - 距离越小越好
+    """
+    query_ngrams = build_query_ngrams(query)
+    ranked_items: list[dict[str, Any]] = []
+
+    for idx, doc in enumerate(documents):
+        chunk_norm = normalize_text(doc)
+
+        lexical_score = 0
+        for gram in query_ngrams:
+            if gram in chunk_norm:
+                lexical_score += len(gram)
+
+        distance = distances[idx] if idx < len(distances) else 9999.0
+
+        # 距离越小越好，这里转成一个简单的“越大越好”的语义分
+        semantic_score = 1.0 / (1.0 + max(distance, 0.0))
+
+        # 综合分：语义召回 + 字面相关性
+        combined_score = semantic_score * 0.7 + lexical_score * 0.3
+
+        ranked_items.append(
+            {
+                "document": doc,
+                "distance": distance,
+                "lexical_score": lexical_score,
+                "semantic_score": round(semantic_score, 6),
+                "combined_score": round(combined_score, 6),
+            }
+        )
+
+    ranked_items.sort(key=lambda x: x["combined_score"], reverse=True)
+
+    selected_docs = [item["document"] for item in ranked_items[:final_k]]
+    return selected_docs, ranked_items
 
 def _get_embedding_client() -> OpenAI:
     config = get_config()
@@ -141,7 +210,6 @@ def _index_document_if_needed(document_path: str, text: str) -> dict[str, Any]:
         "total_chunks": len(chunks),
     }
 
-
 def retrieve_relevant_chunks(
     query: str,
     text: str,
@@ -149,7 +217,7 @@ def retrieve_relevant_chunks(
     top_k: int | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     config = get_config()
-    k = top_k or config.rag_top_k
+    final_k = top_k or config.rag_top_k
 
     index_info = _index_document_if_needed(document_path, text)
     collection = index_info["collection"]
@@ -160,23 +228,37 @@ def retrieve_relevant_chunks(
             "collection_name": index_info["collection_name"],
             "total_chunks": 0,
             "distances": [],
+            "candidate_k": 0,
+            "rerank_preview": [],
         }
 
     query_embedding = _embed_query(query)
+
+    # 改动：先扩大召回范围，再做 rerank
+    candidate_k = min(max(final_k * 2, 8), total_chunks)
+
     result = collection.query(
         query_embeddings=[query_embedding],
-        n_results=min(k, total_chunks),
+        n_results=candidate_k,
     )
 
     documents = result.get("documents", [[]])[0]
     distances = result.get("distances", [[]])[0]
 
-    return documents, {
+    reranked_docs, rerank_items = rerank_retrieved_chunks(
+        query=query,
+        documents=documents,
+        distances=distances,
+        final_k=final_k,
+    )
+
+    return reranked_docs, {
         "collection_name": index_info["collection_name"],
         "total_chunks": total_chunks,
-        "distances": distances,
+        "distances": distances[:final_k],
+        "candidate_k": candidate_k,
+        "rerank_preview": rerank_items[:final_k],
     }
-
 
 def build_retrieved_context(
     query: str,

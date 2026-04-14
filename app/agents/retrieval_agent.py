@@ -33,9 +33,10 @@ def run_retrieval_agent(state: ResearchFlowState) -> dict:
         {
             "role": "system",
             "content": (
-                f"RetrievalAgent: 已完成增强版向量检索，"
+                f"RetrievalAgent: 已完成增强版向量检索+轻量rerank，"
                 f"collection={meta['collection_name']}，"
                 f"total_chunks={meta['total_chunks']}，"
+                f"candidate_k={meta['candidate_k']}，"
                 f"retrieved_context 长度为 {len(retrieved_context)}。"
             ),
         }
