@@ -1,140 +1,193 @@
-import re
-from typing import List,Tuple
+import os
+from hashlib import md5
+from typing import Any
 
-def normalize_text(text:str)->str:
-    """
-    统一文本格式，便于后面做简单检索匹配。
-    """
-    return re.sub(r"\s+", " ", text).strip().lower()
+import chromadb
+from openai import OpenAI
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-def split_text_into_chunks(
-    text: str,
-    chunk_size: int = 300,
-    overlap: int = 60,
-) -> List[str]:
-    """
-    按字符长度把长文本切成多个块。
-    overlap 用来保留相邻块之间的重叠区域，避免一句话被硬切断后丢信息。
-    """
+from app.config import get_config
+
+
+def _get_splitter() -> RecursiveCharacterTextSplitter:
+    config = get_config()
+    return RecursiveCharacterTextSplitter(
+        chunk_size=config.rag_chunk_size,
+        chunk_overlap=config.rag_chunk_overlap,
+        length_function=len,
+        is_separator_regex=False,
+        separators=[
+            "\n\n",
+            "\n",
+            "。", "！", "？", "；",
+            ".", "!", "?", ";",
+            "，", ",",
+            " ",
+            "",
+        ],
+    )
+
+
+def split_text_into_chunks(text: str) -> list[str]:
     text = text.strip()
     if not text:
         return []
 
-    chunks = []
-    start = 0
-    text_length = len(text)
-
-    while start < text_length:
-        end = min(start + chunk_size, text_length)
-        chunk = text[start:end].strip()
-
-        if chunk:
-            chunks.append(chunk)
-
-        if end == text_length:
-            break
-
-        # 改动：下一块从“上一块末尾往前 overlap 个字符”开始
-        start = max(0, end - overlap)
-
-    return chunks
+    splitter = _get_splitter()
+    chunks = splitter.split_text(text)
+    return [chunk.strip() for chunk in chunks if chunk.strip()]
 
 
-def build_query_ngrams(
-    query: str,
-    min_n: int = 2,
-    max_n: int = 4,
-) -> set[str]:
-    """
-    把 query 转成 2~4 字符的 n-gram。
-    这是一个很简化的中文检索办法，先不用分词库，适合当前阶段快速验证流程。
-    """
-    query = normalize_text(query)
-
-    # 改动：去掉大部分标点，只保留中英文、数字、下划线
-    query = re.sub(r"[^\w\u4e00-\u9fff]", "", query)
-
-    ngrams = set()
-
-    for n in range(min_n, max_n + 1):
-        if len(query) < n:
-            continue
-
-        for i in range(len(query) - n + 1):
-            gram = query[i:i + n]
-            if gram.strip():
-                ngrams.add(gram)
-
-    return ngrams
+def _get_embedding_client() -> OpenAI:
+    config = get_config()
+    return OpenAI(
+        api_key=config.api_key,
+        base_url=config.base_url,
+    )
 
 
-# 这是一个最简单的字符匹配方式，用来计算重复度
-def score_chunk(query: str, chunk: str) -> int:
-    """
-    用 query 的 n-gram 和 chunk 做一个最简单的相关性打分。
-    命中的 n-gram 越多、越长，分数越高。
-    """
-    query_ngrams = build_query_ngrams(query)
-    chunk_norm = normalize_text(chunk)
+def _embed_texts(texts: list[str], batch_size: int = 64) -> list[list[float]]:
+    if not texts:
+        return []
 
-    score = 0
-    for gram in query_ngrams:
-        if gram in chunk_norm:
-            score += len(gram)
+    config = get_config()
+    client = _get_embedding_client()
 
-    return score
+    all_embeddings: list[list[float]] = []
+
+    for i in range(0, len(texts), batch_size):
+        batch = texts[i:i + batch_size]
+
+        response = client.embeddings.create(
+            model=config.embedding_model,
+            input=batch,
+        )
+
+        batch_embeddings = [item.embedding for item in response.data]
+        all_embeddings.extend(batch_embeddings)
+
+    return all_embeddings
+
+def _embed_query(query: str) -> list[float]:
+    return _embed_texts([query])[0]
+
+
+def _build_collection_name(document_path: str) -> str:
+    abs_path = os.path.abspath(document_path)
+    stat = os.stat(document_path)
+    raw = f"{abs_path}::{stat.st_mtime_ns}::{stat.st_size}"
+    return "doc_" + md5(raw.encode("utf-8")).hexdigest()[:24]
+
+
+def _get_collection(document_path: str):
+    config = get_config()
+    client = chromadb.PersistentClient(path=config.vector_store_dir)
+    collection_name = _build_collection_name(document_path)
+
+    collection = client.get_or_create_collection(
+        name=collection_name,
+        metadata={"hnsw:space": "cosine"},
+    )
+    return collection
+
+
+def _index_document_if_needed(document_path: str, text: str) -> dict[str, Any]:
+    collection = _get_collection(document_path)
+
+    current_count = collection.count()
+    if current_count > 0:
+        return {
+            "collection": collection,
+            "collection_name": collection.name,
+            "total_chunks": current_count,
+        }
+
+    chunks = split_text_into_chunks(text)
+    if not chunks:
+        return {
+            "collection": collection,
+            "collection_name": collection.name,
+            "total_chunks": 0,
+        }
+
+    embeddings = _embed_texts(chunks)
+    ids = [f"{collection.name}_{i}" for i in range(len(chunks))]
+    metadatas = [
+        {"source": document_path, "chunk_index": i}
+        for i in range(len(chunks))
+    ]
+
+    # 一个collection的格式是
+    #     {
+    #     "id": "doc_abcd1234_0",
+    #     "document": "你好吗",
+    #     "embedding": [0.12, -0.33, 0.91, 0.07, ...],
+    #     "metadata": {
+    #         "source": "data/uploads/demo.txt",
+    #         "chunk_index": 0
+    #     }
+    # }
+
+    collection.add(
+        ids=ids,
+        documents=chunks,
+        embeddings=embeddings,
+        metadatas=metadatas,
+    )
+
+    return {
+        "collection": collection,
+        "collection_name": collection.name,
+        "total_chunks": len(chunks),
+    }
+
 
 def retrieve_relevant_chunks(
     query: str,
     text: str,
-    top_k: int = 3,
-    chunk_size: int = 300,
-    overlap: int = 60,
-) -> Tuple[List[str], List[Tuple[int, str]]]:
-    """
-    从全文里检索最相关的 top_k 个 chunk。
-    返回：
-    1. 选中的 chunk 列表
-    2. 所有 chunk 的打分结果（方便调试）
-    """
-    chunks = split_text_into_chunks(
-        text,
-        chunk_size=chunk_size,
-        overlap=overlap,
+    document_path: str,
+    top_k: int | None = None,
+) -> tuple[list[str], dict[str, Any]]:
+    config = get_config()
+    k = top_k or config.rag_top_k
+
+    index_info = _index_document_if_needed(document_path, text)
+    collection = index_info["collection"]
+    total_chunks = index_info["total_chunks"]
+
+    if total_chunks == 0:
+        return [], {
+            "collection_name": index_info["collection_name"],
+            "total_chunks": 0,
+            "distances": [],
+        }
+
+    query_embedding = _embed_query(query)
+    result = collection.query(
+        query_embeddings=[query_embedding],
+        n_results=min(k, total_chunks),
     )
 
-    if not chunks:
-        return [], []
+    documents = result.get("documents", [[]])[0]
+    distances = result.get("distances", [[]])[0]
 
-    scored_chunks = [(score_chunk(query, chunk), chunk) for chunk in chunks]
+    return documents, {
+        "collection_name": index_info["collection_name"],
+        "total_chunks": total_chunks,
+        "distances": distances,
+    }
 
-    # 改动：按分数从高到低排序
-    scored_chunks.sort(key=lambda x: x[0], reverse=True)
-
-    selected_chunks = [chunk for score, chunk in scored_chunks[:top_k] if chunk]
-
-    # 改动：如果所有分数都很低（甚至全是 0），那就退回取前 top_k 块
-    if not any(score > 0 for score, _ in scored_chunks[:top_k]):
-        selected_chunks = chunks[:top_k]
-
-    return selected_chunks, scored_chunks
 
 def build_retrieved_context(
     query: str,
     text: str,
-    top_k: int = 3,
-    chunk_size: int = 300,
-    overlap: int = 60,
-) -> str:
-    """
-    给 AnalysisAgent 用的最终检索上下文。
-    """
-    selected_chunks, _ = retrieve_relevant_chunks(
+    document_path: str,
+    top_k: int | None = None,
+) -> tuple[str, dict[str, Any]]:
+    chunks, meta = retrieve_relevant_chunks(
         query=query,
         text=text,
+        document_path=document_path,
         top_k=top_k,
-        chunk_size=chunk_size,
-        overlap=overlap,
     )
-
-    return "\n\n".join(selected_chunks)
+    return "\n\n".join(chunks), meta

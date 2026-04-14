@@ -11,6 +11,10 @@ class ProjectConfig:
     upload_dir: str
     vector_store_dir: str
     history_db_path: str
+    embedding_model: str
+    rag_chunk_size: int
+    rag_chunk_overlap: int
+    rag_top_k: int
     default_task_type: str = "unknown"
 
 
@@ -22,6 +26,10 @@ def get_config()->ProjectConfig:
         upload_dir=os.getenv("UPLOAD_DIR","data/uploads"),
         vector_store_dir=os.getenv("VECTOR_STORE_DIR","data/vector_store"),
         history_db_path = os.getenv("HISTORY_DB_PATH","data/history.db"),
+        embedding_model=os.getenv("EMBEDDING_MODEL","embedding-3"),
+        rag_chunk_size=int(os.getenv("RAG_CHUNK_SIZE","500")),
+        rag_chunk_overlap=int(os.getenv("RAG_CHUNK_OVERLAP","100")),
+        rag_top_k=int(os.getenv("RAG_TOP_K","5")),
     )
 
 def ensure_directories()->None:

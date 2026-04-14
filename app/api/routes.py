@@ -151,19 +151,25 @@ def analyze_document_upload(
     file: UploadFile = File(...),
     query: str = Form("帮我总结一下这篇文档的核心方法和优缺点"),
 ) -> AnalyzeResponse:
-    """
-    上传 PDF 文件并执行 document_analysis。
-    适合 Swagger / 前端 / 表单上传场景。
-    """
-    saved_path = _save_uploaded_pdf(file)
+    try:
+        saved_path = _save_uploaded_pdf(file)
 
-    state = build_initial_state(
-        user_query=query,
-        document_path=saved_path,
-    )
+        state = build_initial_state(
+            user_query=query,
+            document_path=saved_path,
+        )
 
-    return _run_workflow(state)
+        return _run_workflow(state)
 
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=500,
+            detail=f"analyze-document-upload 执行失败：{str(e)}"
+        )
 
 @router.get("/history", response_model=list[HistoryListItem])
 def get_history(limit: int = Query(20, ge=1, le=100)) -> list[HistoryListItem]:
