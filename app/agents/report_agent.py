@@ -1,6 +1,25 @@
+import re
+
 from app.workflow.state import ResearchFlowState
 import json
 
+def _safe_load_json(text: str) -> dict:
+    """
+    先直接 json.loads；
+    如果因为非法反斜杠失败，则把“非合法转义的单个反斜杠”补成双反斜杠后再解析。
+    """
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        # 把这种非法情况修掉：
+        # \F、\K、\A 这种不是 JSON 合法转义
+        fixed = re.sub(
+            r'(?<!\\)\\(?!["\\/bfnrtu])',
+            r'\\\\',
+            text,
+        )
+    return json.loads(fixed)
+    
 def run_report_agent(state: ResearchFlowState) -> dict:
     """
     ReportAgent（LangGraph 推荐风格）:
@@ -22,7 +41,7 @@ def run_report_agent(state: ResearchFlowState) -> dict:
         }
 
     try:
-        data = json.loads(analysis_result)
+        data = _safe_load_json(analysis_result)
 
         if state["task_type"] == "document_analysis":
             final_report = f"""# 文档分析报告

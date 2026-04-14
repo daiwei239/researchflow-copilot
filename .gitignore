@@ -4,3 +4,5 @@
 data/uploads/
 data/history.db
 __pycache__/
+data/vector_store/
+app/agents/__pycache__/
