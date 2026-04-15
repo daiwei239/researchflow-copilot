@@ -50,6 +50,14 @@ class HistoryDetailResponse(BaseModel):
     document_path: Optional[str] = None
     source_text: Optional[str] = None
     repo_url: Optional[str] = None
+
+    planning_result: Optional[str] = None
+    summary_result: Optional[str] = None
+    method_result: Optional[str] = None
+    strengths_result: Optional[str] = None
+    limitations_result: Optional[str] = None
+    conclusion_result: Optional[str] = None
+
     final_report: str
     messages: list[dict]
     created_at: str
@@ -65,6 +73,12 @@ def _run_workflow(state) -> AnalyzeResponse:
         document_path=final_state.get("document_path"),
         source_text=final_state.get("source_text"),
         repo_url=final_state.get("repo_url"),
+        planning_result=final_state.get("planning_result"),
+        summary_result=final_state.get("summary_result"),
+        method_result=final_state.get("method_result"),
+        strengths_result=final_state.get("strengths_result"),
+        limitations_result=final_state.get("limitations_result"),
+        conclusion_result=final_state.get("conclusion_result"),
         final_report=final_state["final_report"],
         messages=final_state["messages"],
     )
@@ -78,9 +92,6 @@ def _run_workflow(state) -> AnalyzeResponse:
 
 
 def _save_uploaded_pdf(file: UploadFile) -> str:
-    """
-    保存上传的 PDF 文件到 data/uploads，并返回保存后的文件路径。
-    """
     config = get_config()
     upload_dir = Path(config.upload_dir)
     upload_dir.mkdir(parents=True, exist_ok=True)
@@ -107,12 +118,6 @@ def _save_uploaded_pdf(file: UploadFile) -> str:
 
 @router.post("/analyze", response_model=AnalyzeResponse)
 def analyze(request: AnalyzeRequest) -> AnalyzeResponse:
-    """
-    原有 JSON 接口：
-    - document: 传 document_path
-    - jd: 传 source_text
-    - github: 传 repo_url
-    """
     if request.task == "document":
         if not request.document_path:
             raise HTTPException(status_code=400, detail="document 任务需要 document_path。")
@@ -170,6 +175,7 @@ def analyze_document_upload(
             status_code=500,
             detail=f"analyze-document-upload 执行失败：{str(e)}"
         )
+
 
 @router.get("/history", response_model=list[HistoryListItem])
 def get_history(limit: int = Query(20, ge=1, le=100)) -> list[HistoryListItem]:

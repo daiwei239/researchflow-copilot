@@ -18,6 +18,15 @@ class ResearchFlowState(TypedDict):
     task_type: TaskType
     document_path:Optional[str]
     retrieved_context:str
+    # 任务分解规划结果（给document_analysis的PlannerAgent用
+    planning_result:str
+    # 各子任务结果（给document_analysis的sub-agent用
+    summary_result:str
+    method_result:str
+    strengths_result:str
+    limitations_result:str
+    conclusion_result:str
+
     analysis_result:str
     final_report: str
     messages:Annotated[list[Message],operator.add]
@@ -41,6 +50,14 @@ def build_initial_state(
     "document_path": document_path,
     "retrieved_context": "",
     "analysis_result": "",
+    "planning_result": "",
+
+    "summary_result": "",
+    "method_result": "",
+    "strengths_result": "",
+    "limitations_result": "",
+    "conclusion_result": "",
+
     "final_report": "",
     "repo_url":repo_url,
     "repo_readme":"",

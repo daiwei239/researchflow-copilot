@@ -1,7 +1,8 @@
+import json
 import re
 
 from app.workflow.state import ResearchFlowState
-import json
+
 
 def _safe_load_json(text: str) -> dict:
     """
@@ -11,24 +12,69 @@ def _safe_load_json(text: str) -> dict:
     try:
         return json.loads(text)
     except json.JSONDecodeError:
-        # 把这种非法情况修掉：
-        # \F、\K、\A 这种不是 JSON 合法转义
         fixed = re.sub(
             r'(?<!\\)\\(?!["\\/bfnrtu])',
             r'\\\\',
             text,
         )
-    return json.loads(fixed)
-    
+        return json.loads(fixed)
+
+
 def run_report_agent(state: ResearchFlowState) -> dict:
     """
-    ReportAgent（LangGraph 推荐风格）:
-    1. 读取 analysis_result（JSON 字符串）
-    2. 根据 task_type 转成统一 Markdown
+    ReportAgent（支持 document 任务分解式 multi-agent 汇总）:
+    1. document_analysis：优先汇总各子任务结果
+    2. jd / github：继续走原有 analysis_result JSON 解析逻辑
     3. 返回增量更新 dict
     """
+    task_type = state["task_type"]
     analysis_result = state["analysis_result"]
 
+    # 先处理 document_analysis：优先使用各字段级 sub-agent 结果
+    if task_type == "document_analysis":
+        summary_result = state["summary_result"].strip()
+        method_result = state["method_result"].strip()
+        strengths_result = state["strengths_result"].strip()
+        limitations_result = state["limitations_result"].strip()
+        conclusion_result = state["conclusion_result"].strip()
+
+        # 如果已经有字段级结果，就直接汇总
+        if any([
+            summary_result,
+            method_result,
+            strengths_result,
+            limitations_result,
+            conclusion_result,
+        ]):
+            final_report = f"""# 文档分析报告
+
+## 摘要
+{summary_result or "未提供"}
+
+## 核心方法
+{method_result or "未提供"}
+
+## 优点
+{strengths_result or "未提供"}
+
+## 局限
+{limitations_result or "未提供"}
+
+## 针对用户问题的结论
+{conclusion_result or "未提供"}
+""".strip()
+
+            return {
+                "final_report": final_report,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": f"ReportAgent: 已汇总 document sub-agents 结果并生成最终报告，final_report 长度为 {len(final_report)}。"
+                    }
+                ],
+            }
+
+    # 下面保留原有逻辑：给 jd / github，以及 document 的旧回退逻辑使用
     if not analysis_result.strip():
         return {
             "final_report": "# 分析报告\n\n当前没有可用的分析结果。",
@@ -43,8 +89,9 @@ def run_report_agent(state: ResearchFlowState) -> dict:
     try:
         data = _safe_load_json(analysis_result)
 
-        if state["task_type"] == "document_analysis":
+        if task_type == "document_analysis":
             final_report = f"""# 文档分析报告
+
 ## 摘要
 {data.get("summary", "未提供")}
 
@@ -61,7 +108,7 @@ def run_report_agent(state: ResearchFlowState) -> dict:
 {data.get("conclusion", "未提供")}
 """.strip()
 
-        elif state["task_type"] == "jd_analysis":
+        elif task_type == "jd_analysis":
             final_report = f"""# 岗位 JD 分析报告
 
 ## 岗位概述
@@ -80,8 +127,7 @@ def run_report_agent(state: ResearchFlowState) -> dict:
 {data.get("prep_advice", "未提供")}
 """.strip()
 
-
-        elif state["task_type"] == "github_analysis":
+        elif task_type == "github_analysis":
             final_report = f"""# GitHub 仓库分析报告
 
 ## 项目概述
@@ -102,6 +148,7 @@ def run_report_agent(state: ResearchFlowState) -> dict:
 ## 局限与注意点
 {data.get("limitations", "未提供")}
 """.strip()
+
         else:
             final_report = f"# 分析报告\n\n{analysis_result}"
 

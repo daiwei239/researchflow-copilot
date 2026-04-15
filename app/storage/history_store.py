@@ -13,9 +13,30 @@ def _get_db_path() -> str:
     return str(db_path)
 
 
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    """
+    兼容已有老表结构，自动补齐新增字段。
+    """
+    rows = conn.execute("PRAGMA table_info(analysis_history)").fetchall()
+    existing_columns = {row[1] for row in rows}
+
+    required_columns = {
+        "planning_result": "TEXT",
+        "summary_result": "TEXT",
+        "method_result": "TEXT",
+        "strengths_result": "TEXT",
+        "limitations_result": "TEXT",
+        "conclusion_result": "TEXT",
+    }
+
+    for col, col_type in required_columns.items():
+        if col not in existing_columns:
+            conn.execute(f"ALTER TABLE analysis_history ADD COLUMN {col} {col_type}")
+
+
 def init_history_db() -> None:
     """
-    初始化 SQLite 数据库和表。
+    初始化 SQLite 数据库和表，并做轻量字段迁移。
     """
     db_path = _get_db_path()
 
@@ -30,12 +51,20 @@ def init_history_db() -> None:
                 document_path TEXT,
                 source_text TEXT,
                 repo_url TEXT,
+                planning_result TEXT,
+                summary_result TEXT,
+                method_result TEXT,
+                strengths_result TEXT,
+                limitations_result TEXT,
+                conclusion_result TEXT,
                 final_report TEXT NOT NULL,
                 messages_json TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
             """
         )
+
+        _ensure_columns(conn)
         conn.commit()
     finally:
         conn.close()
@@ -47,6 +76,12 @@ def save_analysis_record(
     document_path: str | None,
     source_text: str | None,
     repo_url: str | None,
+    planning_result: str | None,
+    summary_result: str | None,
+    method_result: str | None,
+    strengths_result: str | None,
+    limitations_result: str | None,
+    conclusion_result: str | None,
     final_report: str,
     messages: list[dict[str, Any]],
 ) -> int:
@@ -65,9 +100,15 @@ def save_analysis_record(
                 document_path,
                 source_text,
                 repo_url,
+                planning_result,
+                summary_result,
+                method_result,
+                strengths_result,
+                limitations_result,
+                conclusion_result,
                 final_report,
                 messages_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 task_type,
@@ -75,6 +116,12 @@ def save_analysis_record(
                 document_path,
                 source_text,
                 repo_url,
+                planning_result,
+                summary_result,
+                method_result,
+                strengths_result,
+                limitations_result,
+                conclusion_result,
                 final_report,
                 json.dumps(messages, ensure_ascii=False),
             ),
@@ -134,6 +181,12 @@ def get_analysis_record(record_id: int) -> dict[str, Any] | None:
                 document_path,
                 source_text,
                 repo_url,
+                planning_result,
+                summary_result,
+                method_result,
+                strengths_result,
+                limitations_result,
+                conclusion_result,
                 final_report,
                 messages_json,
                 created_at
