@@ -59,6 +59,12 @@ class HistoryDetailResponse(BaseModel):
     conclusion_result: Optional[str] = None
     review_result: Optional[str] = None
 
+    # ===== 新增：GitHub artifact 详情字段 =====
+    repo_readme: Optional[str] = None
+    repo_tree: Optional[str] = None
+    repo_dependency_text: Optional[str] = None
+    repo_config_text: Optional[str] = None
+
     final_report: str
     messages: list[dict]
     created_at: str
@@ -67,6 +73,25 @@ class HistoryDetailResponse(BaseModel):
 def _run_workflow(state) -> AnalyzeResponse:
     app = build_graph()
     final_state = app.invoke(state)
+
+    print("\n=== final_state keys ===")
+    print(final_state.keys())
+
+    print("\n=== github artifact in final_state ===")
+    print("repo_url:", final_state.get("repo_url"))
+    print("repo_readme is None:", final_state.get("repo_readme") is None)
+    print("repo_tree is None:", final_state.get("repo_tree") is None)
+    print("repo_dependency_text is None:", final_state.get("repo_dependency_text") is None)
+    print("repo_config_text is None:", final_state.get("repo_config_text") is None)
+
+    if final_state.get("repo_readme"):
+        print("repo_readme length:", len(final_state["repo_readme"]))
+    if final_state.get("repo_tree"):
+        print("repo_tree length:", len(final_state["repo_tree"]))
+    if final_state.get("repo_dependency_text"):
+        print("repo_dependency_text length:", len(final_state["repo_dependency_text"]))
+    if final_state.get("repo_config_text"):
+        print("repo_config_text length:", len(final_state["repo_config_text"]))
 
     record_id = save_analysis_record(
         task_type=final_state["task_type"],
@@ -81,6 +106,13 @@ def _run_workflow(state) -> AnalyzeResponse:
         limitations_result=final_state.get("limitations_result"),
         conclusion_result=final_state.get("conclusion_result"),
         review_result=final_state.get("review_result"),
+
+        # ===== 新增：把 GitHub artifact 一起存入 SQLite =====
+        repo_readme=final_state.get("repo_readme"),
+        repo_tree=final_state.get("repo_tree"),
+        repo_dependency_text=final_state.get("repo_dependency_text"),
+        repo_config_text=final_state.get("repo_config_text"),
+
         final_report=final_state["final_report"],
         messages=final_state["messages"],
     )

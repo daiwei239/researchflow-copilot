@@ -26,8 +26,12 @@ class ResearchFlowState(TypedDict):
     # GitHub 仓库链接（给 github_analysis 用）
     repo_url: Optional[str]
 
-    # 抓取到的 README 内容
+
+    # GitHub artifact
     repo_readme: str
+    repo_tree: str
+    repo_dependency_text: str
+    repo_config_text: str
 
     # 任务类型
     task_type: TaskType

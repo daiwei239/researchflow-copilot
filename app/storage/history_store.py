@@ -28,6 +28,11 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
         "limitations_result": "TEXT",
         "conclusion_result": "TEXT",
         "review_result": "TEXT",
+        # ===== 新增：GitHub artifact 字段 =====
+        "repo_readme": "TEXT",
+        "repo_tree": "TEXT",
+        "repo_dependency_text": "TEXT",
+        "repo_config_text": "TEXT",
     }
 
     for col, col_type in required_columns.items():
@@ -59,6 +64,10 @@ def init_history_db() -> None:
                 limitations_result TEXT,
                 conclusion_result TEXT,
                 review_result TEXT,
+                repo_readme TEXT,
+                repo_tree TEXT,
+                repo_dependency_text TEXT,
+                repo_config_text TEXT,
                 final_report TEXT NOT NULL,
                 messages_json TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -87,9 +96,17 @@ def save_analysis_record(
     review_result: str | None,
     final_report: str,
     messages: list[dict[str, Any]],
+    repo_readme: str | None = None,
+    repo_tree: str | None = None,
+    repo_dependency_text: str | None = None,
+    repo_config_text: str | None = None,
 ) -> int:
     """
     保存一次分析记录，返回自增 record_id。
+
+    说明：
+    - 为了兼容旧调用方式，GitHub artifact 参数放在最后，并提供默认值。
+    - 这样旧代码即使不传这 4 个参数，也不会报错。
     """
     db_path = _get_db_path()
 
@@ -110,9 +127,13 @@ def save_analysis_record(
                 limitations_result,
                 conclusion_result,
                 review_result,
+                repo_readme,
+                repo_tree,
+                repo_dependency_text,
+                repo_config_text,
                 final_report,
                 messages_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 task_type,
@@ -127,6 +148,10 @@ def save_analysis_record(
                 limitations_result,
                 conclusion_result,
                 review_result,
+                repo_readme,
+                repo_tree,
+                repo_dependency_text,
+                repo_config_text,
                 final_report,
                 json.dumps(messages, ensure_ascii=False),
             ),
@@ -193,6 +218,10 @@ def get_analysis_record(record_id: int) -> dict[str, Any] | None:
                 limitations_result,
                 conclusion_result,
                 review_result,
+                repo_readme,
+                repo_tree,
+                repo_dependency_text,
+                repo_config_text,
                 final_report,
                 messages_json,
                 created_at

@@ -5,6 +5,14 @@ from app.tools.github_fetcher import fetch_github_repo_info
 from app.workflow.state import ResearchFlowState
 
 
+def _truncate_text(text: str, max_chars: int, suffix: str = "\n\n[内容过长，已截断]") -> str:
+    if not text:
+        return ""
+    if len(text) <= max_chars:
+        return text
+    return text[:max_chars] + suffix
+
+
 def run_github_analysis_agent(state: ResearchFlowState) -> dict:
     """
     GitHubAnalysisAgent（增强版）:
@@ -12,11 +20,12 @@ def run_github_analysis_agent(state: ResearchFlowState) -> dict:
     2. 基于这些上下文做仓库分析
     3. 返回增量更新 dict
     """
-    repo_url = state["repo_url"]
-    user_query = state["user_query"]
+    repo_url = state.get("repo_url", "") or ""
+    user_query = state.get("user_query", "") or state.get("user_input", "") or ""
 
-    if not repo_url or not repo_url.strip():
+    if not repo_url.strip():
         return {
+            "repo_url": repo_url,
             "analysis_result": "没有收到可分析的 GitHub 仓库链接。",
             "messages": [
                 {
@@ -36,6 +45,7 @@ def run_github_analysis_agent(state: ResearchFlowState) -> dict:
 
     except Exception as e:
         return {
+            "repo_url": repo_url,
             "analysis_result": f"GitHubAnalysisAgent 获取仓库信息失败：{str(e)}",
             "messages": [
                 {
@@ -45,7 +55,11 @@ def run_github_analysis_agent(state: ResearchFlowState) -> dict:
             ],
         }
 
-    # 至少要有一点内容，否则没法分析
+    repo_readme = _truncate_text(repo_readme, 12000, "\n\n[README 内容过长，已截断]")
+    repo_tree = _truncate_text(repo_tree, 6000, "\n\n[目录树内容过长，已截断]")
+    repo_dependency_text = _truncate_text(repo_dependency_text, 6000, "\n\n[依赖文件内容过长，已截断]")
+    repo_config_text = _truncate_text(repo_config_text, 6000, "\n\n[配置文件内容过长，已截断]")
+
     if not any([
         repo_readme.strip(),
         repo_tree.strip(),
@@ -53,6 +67,7 @@ def run_github_analysis_agent(state: ResearchFlowState) -> dict:
         repo_config_text.strip(),
     ]):
         return {
+            "repo_url": repo_url,
             "repo_readme": repo_readme,
             "repo_tree": repo_tree,
             "repo_dependency_text": repo_dependency_text,
@@ -104,7 +119,7 @@ def run_github_analysis_agent(state: ResearchFlowState) -> dict:
 
     user_prompt = f"""
 用户问题：
-{user_query}
+{user_query or "请分析该仓库的定位、技术栈、Agent 特性、学习价值和简历价值。"}
 
 仓库链接：
 {repo_url}
@@ -137,6 +152,7 @@ README：
         analysis_result = (response.choices[0].message.content or "").strip()
 
         return {
+            "repo_url": repo_url,
             "repo_readme": repo_readme,
             "repo_tree": repo_tree,
             "repo_dependency_text": repo_dependency_text,
@@ -159,6 +175,7 @@ README：
 
     except Exception as e:
         return {
+            "repo_url": repo_url,
             "repo_readme": repo_readme,
             "repo_tree": repo_tree,
             "repo_dependency_text": repo_dependency_text,

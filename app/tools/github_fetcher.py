@@ -1,12 +1,11 @@
 import base64
 import json
-import re
+import os
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
-from urllib.error import HTTPError, URLError
-import os
 
 GITHUB_API_BASE = "https://api.github.com"
+
 
 def _build_headers(accept: str = "application/vnd.github+json") -> dict:
     headers = {
@@ -20,12 +19,10 @@ def _build_headers(accept: str = "application/vnd.github+json") -> dict:
 
     return headers
 
+
 def parse_github_repo_url(repo_url: str) -> tuple[str, str]:
     """
-    从 GitHub 仓库链接中解析 owner 和 repo。
-    例如：
-    https://github.com/langchain-ai/langgraph
-    -> ("langchain-ai", "langgraph")
+    从 GitHub 仓库链接中解析 owner 和 repo
     """
     parsed = urlparse(repo_url.strip())
     path_parts = [part for part in parsed.path.split("/") if part]
@@ -36,7 +33,6 @@ def parse_github_repo_url(repo_url: str) -> tuple[str, str]:
     owner = path_parts[0]
     repo = path_parts[1]
 
-    # 去掉可能带的 .git
     if repo.endswith(".git"):
         repo = repo[:-4]
 
@@ -48,10 +44,12 @@ def _http_get_json(url: str) -> dict:
     with urlopen(req, timeout=20) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
+
 def _http_get_text(url: str) -> str:
     req = Request(url, headers=_build_headers("application/vnd.github.raw+json"))
     with urlopen(req, timeout=20) as resp:
         return resp.read().decode("utf-8", errors="ignore")
+
 
 def get_default_branch(owner: str, repo: str) -> str:
     url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}"
@@ -61,7 +59,7 @@ def get_default_branch(owner: str, repo: str) -> str:
 
 def get_repo_tree(owner: str, repo: str, branch: str) -> list[str]:
     """
-    获取仓库的递归目录树（只保留 path 列表）。
+    获取仓库递归目录树
     """
     url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/git/trees/{branch}?recursive=1"
     data = _http_get_json(url)
@@ -73,7 +71,7 @@ def get_repo_tree(owner: str, repo: str, branch: str) -> list[str]:
 
 def get_repo_readme(owner: str, repo: str) -> str:
     """
-    优先通过 GitHub API 获取 README。
+    获取 README 内容
     """
     url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/readme"
     data = _http_get_json(url)
@@ -96,7 +94,7 @@ def get_repo_readme(owner: str, repo: str) -> str:
 
 def get_file_content(owner: str, repo: str, path: str) -> str:
     """
-    通过 contents API 获取指定文件内容。
+    获取指定文件内容
     """
     url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/contents/{path}"
     data = _http_get_json(url)
@@ -121,10 +119,6 @@ def get_file_content(owner: str, repo: str, path: str) -> str:
 
 
 def _pick_dependency_files(paths: list[str]) -> list[str]:
-    """
-    从仓库目录中挑选依赖文件。
-    """
-    candidates = []
     target_names = {
         "requirements.txt",
         "pyproject.toml",
@@ -135,19 +129,16 @@ def _pick_dependency_files(paths: list[str]) -> list[str]:
         "setup.py",
     }
 
+    result = []
     for path in paths:
         filename = path.split("/")[-1]
         if filename in target_names:
-            candidates.append(path)
+            result.append(path)
 
-    return candidates[:5]
+    return result[:5]
 
 
 def _pick_config_files(paths: list[str]) -> list[str]:
-    """
-    从仓库目录中挑选关键配置文件。
-    """
-    candidates = []
     target_names = {
         "Dockerfile",
         "docker-compose.yml",
@@ -158,18 +149,16 @@ def _pick_config_files(paths: list[str]) -> list[str]:
         "README.md",
     }
 
+    result = []
     for path in paths:
         filename = path.split("/")[-1]
         if filename in target_names:
-            candidates.append(path)
+            result.append(path)
 
-    return candidates[:5]
+    return result[:5]
 
 
 def _format_tree_preview(paths: list[str], max_items: int = 80) -> str:
-    """
-    对仓库树做一个简洁预览，避免太长。
-    """
     if not paths:
         return ""
 
@@ -183,9 +172,6 @@ def _format_tree_preview(paths: list[str], max_items: int = 80) -> str:
 
 
 def _format_named_file_blocks(file_contents: dict[str, str]) -> str:
-    """
-    把多个文件内容拼成带标题的文本块。
-    """
     blocks = []
     for path, content in file_contents.items():
         blocks.append(f"### FILE: {path}\n{content.strip()}\n")
@@ -229,7 +215,6 @@ def fetch_github_repo_info(repo_url: str) -> dict[str, str]:
 
         config_map = {}
         for path in config_files:
-            # README 已单独抓过，避免重复
             if path.lower() == "readme.md":
                 continue
             try:
