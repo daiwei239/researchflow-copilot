@@ -1,7 +1,7 @@
 import operator
 from typing import Annotated, Literal, Optional, TypedDict
 
-# 限制任务类型只有这几种，如果不进行限制的话就会造成工作混乱
+
 TaskType = Literal[
     "document_analysis",
     "github_analysis",
@@ -9,57 +9,80 @@ TaskType = Literal[
     "compare_analysis",
     "unknown",
 ]
+
+
 class Message(TypedDict):
-    role:str
-    content:str
+    role: str
+    content: str
+
 
 class ResearchFlowState(TypedDict):
+    # 用户提问
     user_query: str
-    task_type: TaskType
-    document_path:Optional[str]
-    retrieved_context:str
-    # 任务分解规划结果（给document_analysis的PlannerAgent用
-    planning_result:str
-    # 各子任务结果（给document_analysis的sub-agent用
-    summary_result:str
-    method_result:str
-    strengths_result:str
-    limitations_result:str
-    conclusion_result:str
 
-    analysis_result:str
+    # 原始输入文本（给 JD 分析这种场景用）
+    source_text: Optional[str]
+
+    # GitHub 仓库链接（给 github_analysis 用）
+    repo_url: Optional[str]
+
+    # 抓取到的 README 内容
+    repo_readme: str
+
+    # 任务类型
+    task_type: TaskType
+
+    # 文档路径（给 PDF 场景用）
+    document_path: Optional[str]
+
+    # 检索出来的上下文（给文档分析场景用）
+    retrieved_context: str
+
+    # 任务分解规划结果（给 document_analysis 的 PlannerAgent 用）
+    planning_result: str
+
+    # 各子任务结果（给 document_analysis 的 sub-agents 用）
+    summary_result: str
+    method_result: str
+    strengths_result: str
+    limitations_result: str
+    conclusion_result: str
+
+    # Reviewer / Critic 结果
+    review_result: str
+
+    # 分析阶段输出（保留给 jd / github 等单链分支继续用）
+    analysis_result: str
+
+    # 最终报告
     final_report: str
-    messages:Annotated[list[Message],operator.add]
-    # 原始输入文本，给jd分析这种场景用
-    source_text:Optional[str] = None
-    # github仓库链接（加入到github_analysis用）
-    repo_url:Optional[str]
-    # 抓取到的readme内容 
-    repo_readme:str
+
+    # 过程消息
+    messages: Annotated[list[Message], operator.add]
+
 
 def build_initial_state(
-        user_query:str,
-        document_path:Optional[str]=None,
-        source_text:Optional[str] = None,
-        repo_url:Optional[str] = None
-)->ResearchFlowState:
-    return{
-    "user_query": user_query,
-    "task_type": "unknown",
-    "source_text":source_text,
-    "document_path": document_path,
-    "retrieved_context": "",
-    "analysis_result": "",
-    "planning_result": "",
-
-    "summary_result": "",
-    "method_result": "",
-    "strengths_result": "",
-    "limitations_result": "",
-    "conclusion_result": "",
-
-    "final_report": "",
-    "repo_url":repo_url,
-    "repo_readme":"",
-    "messages": [],  
+    user_query: str,
+    document_path: Optional[str] = None,
+    source_text: Optional[str] = None,
+    repo_url: Optional[str] = None,
+) -> ResearchFlowState:
+    return {
+        "user_query": user_query,
+        "source_text": source_text,
+        "repo_url": repo_url,
+        "repo_readme": "",
+        "task_type": "unknown",
+        "document_path": document_path,
+        "retrieved_context": "",
+        "planning_result": "",
+        "summary_result": "",
+        "method_result": "",
+        "strengths_result": "",
+        "limitations_result": "",
+        "conclusion_result": "",
+        "review_result": "",
+        "analysis_result": "",
+        "final_report": "",
+        "messages": [],
     }

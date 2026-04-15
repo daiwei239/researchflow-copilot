@@ -57,6 +57,7 @@ class HistoryDetailResponse(BaseModel):
     strengths_result: Optional[str] = None
     limitations_result: Optional[str] = None
     conclusion_result: Optional[str] = None
+    review_result: Optional[str] = None
 
     final_report: str
     messages: list[dict]
@@ -79,6 +80,7 @@ def _run_workflow(state) -> AnalyzeResponse:
         strengths_result=final_state.get("strengths_result"),
         limitations_result=final_state.get("limitations_result"),
         conclusion_result=final_state.get("conclusion_result"),
+        review_result=final_state.get("review_result"),
         final_report=final_state["final_report"],
         messages=final_state["messages"],
     )

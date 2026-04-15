@@ -14,6 +14,7 @@ from app.agents.sub_agents.method_agent import run_method_agent
 from app.agents.sub_agents.strengths_agent import run_strengths_agent
 from app.agents.sub_agents.limitations_agent import run_limitations_agent
 from app.agents.sub_agents.conclusion_agent import run_conclusion_agent
+from app.agents.sub_agents.reviewer_agent import run_reviewer_agent
 
 
 def route_after_dispatcher(state: ResearchFlowState) -> str:
@@ -62,6 +63,7 @@ def build_graph():
     graph.add_node("strengths", run_strengths_agent)
     graph.add_node("limitations", run_limitations_agent)
     graph.add_node("conclusion", run_conclusion_agent)
+    graph.add_node("reviewer", run_reviewer_agent)
 
     graph.add_edge(START, "dispatcher")
 
@@ -76,14 +78,15 @@ def build_graph():
         }
     )
 
-    # document_analysis：改成任务分解式 multi-agent 链路
+    # document_analysis：任务分解式 multi-agent 链路
     graph.add_edge("retrieval", "planner")
     graph.add_edge("planner", "summary")
     graph.add_edge("summary", "method")
     graph.add_edge("method", "strengths")
     graph.add_edge("strengths", "limitations")
     graph.add_edge("limitations", "conclusion")
-    graph.add_edge("conclusion", "report")
+    graph.add_edge("conclusion", "reviewer")
+    graph.add_edge("reviewer", "report")
 
     # 其他分支保持原样
     graph.add_edge("jd_analysis", "report")

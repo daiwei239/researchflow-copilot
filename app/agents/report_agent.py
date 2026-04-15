@@ -22,7 +22,7 @@ def _safe_load_json(text: str) -> dict:
 
 def run_report_agent(state: ResearchFlowState) -> dict:
     """
-    ReportAgent（支持 document 任务分解式 multi-agent 汇总）:
+    ReportAgent（支持 document 任务分解式 multi-agent + reviewer 汇总）:
     1. document_analysis：优先汇总各子任务结果
     2. jd / github：继续走原有 analysis_result JSON 解析逻辑
     3. 返回增量更新 dict
@@ -37,8 +37,8 @@ def run_report_agent(state: ResearchFlowState) -> dict:
         strengths_result = state["strengths_result"].strip()
         limitations_result = state["limitations_result"].strip()
         conclusion_result = state["conclusion_result"].strip()
+        review_result = state["review_result"].strip()
 
-        # 如果已经有字段级结果，就直接汇总
         if any([
             summary_result,
             method_result,
@@ -62,6 +62,9 @@ def run_report_agent(state: ResearchFlowState) -> dict:
 
 ## 针对用户问题的结论
 {conclusion_result or "未提供"}
+
+## 复核意见
+{review_result or "未提供"}
 """.strip()
 
             return {
@@ -74,7 +77,7 @@ def run_report_agent(state: ResearchFlowState) -> dict:
                 ],
             }
 
-    # 下面保留原有逻辑：给 jd / github，以及 document 的旧回退逻辑使用
+    # 保留原有逻辑：给 jd / github，以及 document 的旧回退逻辑使用
     if not analysis_result.strip():
         return {
             "final_report": "# 分析报告\n\n当前没有可用的分析结果。",

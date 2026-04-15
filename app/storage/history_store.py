@@ -27,6 +27,7 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
         "strengths_result": "TEXT",
         "limitations_result": "TEXT",
         "conclusion_result": "TEXT",
+        "review_result": "TEXT",
     }
 
     for col, col_type in required_columns.items():
@@ -57,6 +58,7 @@ def init_history_db() -> None:
                 strengths_result TEXT,
                 limitations_result TEXT,
                 conclusion_result TEXT,
+                review_result TEXT,
                 final_report TEXT NOT NULL,
                 messages_json TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -82,6 +84,7 @@ def save_analysis_record(
     strengths_result: str | None,
     limitations_result: str | None,
     conclusion_result: str | None,
+    review_result: str | None,
     final_report: str,
     messages: list[dict[str, Any]],
 ) -> int:
@@ -106,9 +109,10 @@ def save_analysis_record(
                 strengths_result,
                 limitations_result,
                 conclusion_result,
+                review_result,
                 final_report,
                 messages_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 task_type,
@@ -122,6 +126,7 @@ def save_analysis_record(
                 strengths_result,
                 limitations_result,
                 conclusion_result,
+                review_result,
                 final_report,
                 json.dumps(messages, ensure_ascii=False),
             ),
@@ -187,6 +192,7 @@ def get_analysis_record(record_id: int) -> dict[str, Any] | None:
                 strengths_result,
                 limitations_result,
                 conclusion_result,
+                review_result,
                 final_report,
                 messages_json,
                 created_at
