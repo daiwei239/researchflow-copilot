@@ -1,55 +1,67 @@
 from openai import OpenAI
 
 from app.config import get_config
-from app.tools.repo_fetcher import fetch_repo_readme
+from app.tools.github_fetcher import fetch_github_repo_info
 from app.workflow.state import ResearchFlowState
-
-
-def _clean_json_text(text: str) -> str:
-    text = text.strip()
-
-    if text.startswith("```json"):
-        text = text[len("```json"):].strip()
-    elif text.startswith("```"):
-        text = text[len("```"):].strip()
-
-    if text.endswith("```"):
-        text = text[:-3].strip()
-
-    return text
 
 
 def run_github_analysis_agent(state: ResearchFlowState) -> dict:
     """
-    GitHubAnalysisAgent:
-    1. 抓取仓库 README
-    2. 调模型分析仓库
+    GitHubAnalysisAgent（增强版）:
+    1. 根据 repo_url 抓取 README / 仓库树 / 依赖文件 / 配置文件
+    2. 基于这些上下文做仓库分析
     3. 返回增量更新 dict
     """
+    repo_url = state["repo_url"]
     user_query = state["user_query"]
-    repo_url = state["repo_url"] or ""
 
-    if not repo_url.strip():
+    if not repo_url or not repo_url.strip():
         return {
             "analysis_result": "没有收到可分析的 GitHub 仓库链接。",
             "messages": [
                 {
                     "role": "system",
-                    "content": "GitHubAnalysisAgent: repo_url 为空，未执行分析。"
+                    "content": "GitHubAnalysisAgent: repo_url 为空，未执行仓库分析。"
                 }
             ],
         }
 
     try:
-        repo_readme = fetch_repo_readme(repo_url)
+        repo_info = fetch_github_repo_info(repo_url)
+
+        repo_readme = repo_info.get("repo_readme", "")
+        repo_tree = repo_info.get("repo_tree", "")
+        repo_dependency_text = repo_info.get("repo_dependency_text", "")
+        repo_config_text = repo_info.get("repo_config_text", "")
+
     except Exception as e:
         return {
-            "repo_readme": "",
-            "analysis_result": f"GitHubAnalysisAgent 获取 README 失败：{str(e)}",
+            "analysis_result": f"GitHubAnalysisAgent 获取仓库信息失败：{str(e)}",
             "messages": [
                 {
                     "role": "system",
-                    "content": f"GitHubAnalysisAgent: 获取 README 失败，错误信息：{str(e)}"
+                    "content": f"GitHubAnalysisAgent: 获取仓库信息失败，错误信息：{str(e)}"
+                }
+            ],
+        }
+
+    # 至少要有一点内容，否则没法分析
+    if not any([
+        repo_readme.strip(),
+        repo_tree.strip(),
+        repo_dependency_text.strip(),
+        repo_config_text.strip(),
+    ]):
+        return {
+            "repo_readme": repo_readme,
+            "repo_tree": repo_tree,
+            "repo_dependency_text": repo_dependency_text,
+            "repo_config_text": repo_config_text,
+            "analysis_result": "未能获取到足够的仓库信息，暂时无法完成分析。",
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "GitHubAnalysisAgent: 仓库上下文为空，未执行有效分析。"
                 }
             ],
         }
@@ -62,21 +74,32 @@ def run_github_analysis_agent(state: ResearchFlowState) -> dict:
     )
 
     system_prompt = """
-你是一个 GitHub 仓库分析助手。
-你必须严格基于给定 README 内容进行总结，不要虚构仓库中没有的功能。
+你是一个 GitHub 仓库分析 Agent。
+你的任务是：基于 README、仓库目录结构、依赖文件和配置文件，对仓库进行结构化分析。
 
-你必须输出合法 JSON，不要输出 Markdown，不要输出额外解释。
-JSON 字段固定为：
+请输出一个 JSON 对象，必须包含以下字段：
 {
-  "project_summary": "项目概述",
-  "tech_stack": "技术栈",
-  "agent_features": "是否包含 Agent / RAG / Workflow / Memory 等能力",
-  "learning_value": "适合学习的原因",
-  "resume_value": "是否适合写进简历以及理由",
-  "limitations": "局限与注意点"
+  "project_summary": "...",
+  "tech_stack": "...",
+  "agent_features": "...",
+  "learning_value": "...",
+  "resume_value": "...",
+  "limitations": "..."
 }
 
-如果 README 信息不足，请明确写“根据当前 README 内容，信息不足以完全判断”。
+要求：
+1. 严格基于给定仓库信息，不要虚构。
+2. 用中文输出。
+3. 必须输出合法 JSON，不要加 markdown 代码块。
+4. 如果信息不足，请明确写“根据当前仓库信息，信息不足以完全判断”。
+5. agent_features 要重点判断是否体现了：
+   - Agent / Multi-Agent
+   - RAG / Retrieval
+   - Workflow / Orchestration
+   - Memory
+   - Tool Use / MCP
+   - API / 服务化
+6. resume_value 要站在“是否适合写进实习简历项目”的角度判断。
 """.strip()
 
     user_prompt = f"""
@@ -86,8 +109,19 @@ JSON 字段固定为：
 仓库链接：
 {repo_url}
 
-README 内容：
-{repo_readme}
+README：
+{repo_readme or "未提供"}
+
+仓库目录结构：
+{repo_tree or "未提供"}
+
+依赖文件内容：
+{repo_dependency_text or "未提供"}
+
+配置文件内容：
+{repo_config_text or "未提供"}
+
+请输出 JSON 分析结果。
 """.strip()
 
     try:
@@ -100,16 +134,25 @@ README 内容：
             temperature=0.2,
         )
 
-        analysis_result = response.choices[0].message.content or ""
-        analysis_result = _clean_json_text(analysis_result)
+        analysis_result = (response.choices[0].message.content or "").strip()
 
         return {
             "repo_readme": repo_readme,
+            "repo_tree": repo_tree,
+            "repo_dependency_text": repo_dependency_text,
+            "repo_config_text": repo_config_text,
             "analysis_result": analysis_result,
             "messages": [
                 {
                     "role": "system",
-                    "content": f"GitHubAnalysisAgent: 已完成仓库分析，README 长度为 {len(repo_readme)}，analysis_result 长度为 {len(analysis_result)}。"
+                    "content": (
+                        "GitHubAnalysisAgent: 已完成增强版仓库分析，"
+                        f"README 长度为 {len(repo_readme)}，"
+                        f"repo_tree 长度为 {len(repo_tree)}，"
+                        f"dependency_text 长度为 {len(repo_dependency_text)}，"
+                        f"config_text 长度为 {len(repo_config_text)}，"
+                        f"analysis_result 长度为 {len(analysis_result)}。"
+                    )
                 }
             ],
         }
@@ -117,6 +160,9 @@ README 内容：
     except Exception as e:
         return {
             "repo_readme": repo_readme,
+            "repo_tree": repo_tree,
+            "repo_dependency_text": repo_dependency_text,
+            "repo_config_text": repo_config_text,
             "analysis_result": f"GitHubAnalysisAgent 调用模型失败：{str(e)}",
             "messages": [
                 {

@@ -72,6 +72,11 @@ def build_initial_state(
         "source_text": source_text,
         "repo_url": repo_url,
         "repo_readme": "",
+        
+        "repo_tree": "",
+        "repo_dependency_text": "",
+        "repo_config_text": "",
+
         "task_type": "unknown",
         "document_path": document_path,
         "retrieved_context": "",
