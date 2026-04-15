@@ -78,13 +78,22 @@ def build_graph():
         }
     )
 
-    # document_analysis：任务分解式 multi-agent 链路
+    # document_analysis：并行 fan-out / fan-in
     graph.add_edge("retrieval", "planner")
+
+    # fan-out：planner 并行分发四个字段级子任务
     graph.add_edge("planner", "summary")
-    graph.add_edge("summary", "method")
-    graph.add_edge("method", "strengths")
-    graph.add_edge("strengths", "limitations")
+    graph.add_edge("planner", "method")
+    graph.add_edge("planner", "strengths")
+    graph.add_edge("planner", "limitations")
+
+    # fan-in：四个子任务全部完成后，再进入 conclusion
+    graph.add_edge("summary", "conclusion")
+    graph.add_edge("method", "conclusion")
+    graph.add_edge("strengths", "conclusion")
     graph.add_edge("limitations", "conclusion")
+
+    # conclusion -> reviewer -> report
     graph.add_edge("conclusion", "reviewer")
     graph.add_edge("reviewer", "report")
 

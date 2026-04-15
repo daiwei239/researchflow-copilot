@@ -132,6 +132,8 @@ def main() -> None:
     app = build_graph()
     final_state = app.invoke(state)
 
+    print(app.get_graph().draw_mermaid())
+    
     report_path = save_report(final_state)
 
     print("\n=== 最终 task_type ===")
