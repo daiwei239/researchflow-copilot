@@ -1,13 +1,27 @@
 from app.workflow.state import ResearchFlowState
 from app.tools.document_parser import analyze_text_quality, parse_pdf_text
 from app.tools.retriever import build_retrieved_context
-from app.workflow.state import ResearchFlowState
-from app.tools.document_parser import parse_pdf_text, analyze_text_quality
-from app.tools.retriever import build_retrieved_context
+
 
 def run_retrieval_agent(state: ResearchFlowState) -> dict:
     document_path = state["document_path"]
     user_query = state["user_query"]
+
+    # ===== 新增：follow-up 模式优先复用历史 retrieved_context =====
+    existing_context = (state.get("retrieved_context") or "").strip()
+    if state.get("followup_mode") and existing_context:
+        return {
+            "retrieved_context": existing_context,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "RetrievalAgent: 检测到 follow-up 模式，"
+                        "已复用历史 retrieved_context，跳过重新检索。"
+                    )
+                }
+            ],
+        }
 
     if not document_path:
         return {

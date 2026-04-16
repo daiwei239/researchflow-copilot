@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from app.config import get_config
 from app.storage.history_store import (
     get_analysis_record,
+    get_latest_record_by_session,
     list_analysis_records,
     save_analysis_record,
 )
@@ -18,6 +19,18 @@ from app.workflow.state import build_initial_state
 router = APIRouter()
 
 
+# ===== 新增：规范化 session_id，避免 Swagger 默认 "string" 污染会话 =====
+def _normalize_session_id(session_id: Optional[str]) -> Optional[str]:
+    if session_id is None:
+        return None
+
+    session_id = session_id.strip()
+    if not session_id or session_id.lower() == "string":
+        return None
+
+    return session_id
+
+
 class AnalyzeRequest(BaseModel):
     task: Literal["document", "jd", "github"]
     query: Optional[str] = ""
@@ -25,10 +38,12 @@ class AnalyzeRequest(BaseModel):
     source_text: Optional[str] = None
     repo_url: Optional[str] = None
     history_record_id: Optional[int] = None
+    session_id: Optional[str] = None
 
 
 class AnalyzeResponse(BaseModel):
     record_id: int
+    session_id: str
     task_type: str
     final_report: str
     messages: list[dict]
@@ -36,6 +51,7 @@ class AnalyzeResponse(BaseModel):
 
 class HistoryListItem(BaseModel):
     id: int
+    session_id: Optional[str] = None
     task_type: str
     user_query: str
     document_path: Optional[str] = None
@@ -46,9 +62,11 @@ class HistoryListItem(BaseModel):
 
 class HistoryDetailResponse(BaseModel):
     id: int
+    session_id: Optional[str] = None
     task_type: str
     user_query: str
     document_path: Optional[str] = None
+    retrieved_context: Optional[str] = None
     source_text: Optional[str] = None
     repo_url: Optional[str] = None
 
@@ -60,7 +78,6 @@ class HistoryDetailResponse(BaseModel):
     conclusion_result: Optional[str] = None
     review_result: Optional[str] = None
 
-    # ===== 新增：GitHub artifact 详情字段 =====
     repo_readme: Optional[str] = None
     repo_tree: Optional[str] = None
     repo_dependency_text: Optional[str] = None
@@ -71,33 +88,25 @@ class HistoryDetailResponse(BaseModel):
     created_at: str
 
 
-def _run_workflow(state) -> AnalyzeResponse:
+def _task_to_state_task_type(task: str) -> str:
+    mapping = {
+        "document": "document_analysis",
+        "jd": "jd_analysis",
+        "github": "github_analysis",
+    }
+    return mapping[task]
+
+
+def _run_workflow(state, session_id: str) -> AnalyzeResponse:
     app = build_graph()
     final_state = app.invoke(state)
 
-    print("\n=== final_state keys ===")
-    print(final_state.keys())
-
-    print("\n=== github artifact in final_state ===")
-    print("repo_url:", final_state.get("repo_url"))
-    print("repo_readme is None:", final_state.get("repo_readme") is None)
-    print("repo_tree is None:", final_state.get("repo_tree") is None)
-    print("repo_dependency_text is None:", final_state.get("repo_dependency_text") is None)
-    print("repo_config_text is None:", final_state.get("repo_config_text") is None)
-
-    if final_state.get("repo_readme"):
-        print("repo_readme length:", len(final_state["repo_readme"]))
-    if final_state.get("repo_tree"):
-        print("repo_tree length:", len(final_state["repo_tree"]))
-    if final_state.get("repo_dependency_text"):
-        print("repo_dependency_text length:", len(final_state["repo_dependency_text"]))
-    if final_state.get("repo_config_text"):
-        print("repo_config_text length:", len(final_state["repo_config_text"]))
-
     record_id = save_analysis_record(
+        session_id=session_id,
         task_type=final_state["task_type"],
         user_query=final_state["user_query"],
         document_path=final_state.get("document_path"),
+        retrieved_context=final_state.get("retrieved_context"),
         source_text=final_state.get("source_text"),
         repo_url=final_state.get("repo_url"),
         planning_result=final_state.get("planning_result"),
@@ -107,19 +116,17 @@ def _run_workflow(state) -> AnalyzeResponse:
         limitations_result=final_state.get("limitations_result"),
         conclusion_result=final_state.get("conclusion_result"),
         review_result=final_state.get("review_result"),
-
-        # ===== 新增：把 GitHub artifact 一起存入 SQLite =====
         repo_readme=final_state.get("repo_readme"),
         repo_tree=final_state.get("repo_tree"),
         repo_dependency_text=final_state.get("repo_dependency_text"),
         repo_config_text=final_state.get("repo_config_text"),
-
         final_report=final_state["final_report"],
         messages=final_state["messages"],
     )
 
     return AnalyzeResponse(
         record_id=record_id,
+        session_id=session_id,
         task_type=final_state["task_type"],
         final_report=final_state["final_report"],
         messages=final_state["messages"],
@@ -153,43 +160,86 @@ def _save_uploaded_pdf(file: UploadFile) -> str:
 
 @router.post("/analyze", response_model=AnalyzeResponse)
 def analyze(request: AnalyzeRequest) -> AnalyzeResponse:
+    normalized_session_id = _normalize_session_id(request.session_id)
+    session_id = normalized_session_id or uuid4().hex
+    expected_task_type = _task_to_state_task_type(request.task)
+
+    history_record = None
+
+    # 1. history_record_id 优先级最高
+    if request.history_record_id is not None:
+        history_record = get_analysis_record(request.history_record_id)
+        if history_record is None:
+            raise HTTPException(status_code=404, detail="history_record_id 对应的历史记录不存在。")
+
+        if history_record.get("task_type") != expected_task_type:
+            raise HTTPException(
+                status_code=400,
+                detail=f"history_record_id 对应记录不是 {expected_task_type}。"
+            )
+
+        # 如果用户没显式传有效 session_id，就沿用历史记录里的 session_id
+        session_id = history_record.get("session_id") or session_id
+
+    # 2. 否则按 session_id 找同任务最近记录
+    elif normalized_session_id:
+        history_record = get_latest_record_by_session(
+            session_id=normalized_session_id,
+            task_type=expected_task_type,
+        )
+
     if request.task == "document":
-        if not request.document_path:
-            raise HTTPException(status_code=400, detail="document 任务需要 document_path。")
+        document_path = request.document_path or (history_record.get("document_path") if history_record else None)
+
+        if not document_path:
+            raise HTTPException(
+                status_code=400,
+                detail="document 任务需要 document_path，或者提供一个有效的 history_record_id / session_id。"
+            )
 
         state = build_initial_state(
             user_query=request.query or "帮我总结一下这篇文档的核心方法和优缺点",
-            document_path=request.document_path,
+            document_path=document_path,
         )
 
+        # ===== document follow-up：恢复历史上下文 =====
+        if history_record:
+            state["history_record_id"] = history_record.get("id")
+            state["followup_mode"] = True
+            state["retrieved_context"] = history_record.get("retrieved_context") or ""
+            state["planning_result"] = history_record.get("planning_result") or ""
+            state["summary_result"] = history_record.get("summary_result") or ""
+            state["method_result"] = history_record.get("method_result") or ""
+            state["strengths_result"] = history_record.get("strengths_result") or ""
+            state["limitations_result"] = history_record.get("limitations_result") or ""
+            state["conclusion_result"] = history_record.get("conclusion_result") or ""
+            state["review_result"] = history_record.get("review_result") or ""
+
     elif request.task == "jd":
-        if not request.source_text:
-            raise HTTPException(status_code=400, detail="jd 任务需要 source_text。")
+        source_text = request.source_text or (history_record.get("source_text") if history_record else None)
+
+        if not source_text:
+            raise HTTPException(
+                status_code=400,
+                detail="jd 任务需要 source_text，或者提供一个有效的 history_record_id / session_id。"
+            )
 
         state = build_initial_state(
             user_query=request.query or "请帮我提取这个岗位的核心要求，并给我一份接下来两个月的准备重点。",
-            source_text=request.source_text,
+            source_text=source_text,
         )
 
+        if history_record:
+            state["history_record_id"] = history_record.get("id")
+            state["followup_mode"] = True
+
     elif request.task == "github":
-        # ===== 新增：支持基于历史记录继续追问 =====
-        history_record = None
-
-        if request.history_record_id is not None:
-            history_record = get_analysis_record(request.history_record_id)
-            if history_record is None:
-                raise HTTPException(status_code=404, detail="history_record_id 对应的历史记录不存在。")
-
-            if history_record.get("task_type") != "github_analysis":
-                raise HTTPException(status_code=400, detail="history_record_id 对应记录不是 github_analysis。")
-
-        # repo_url 优先用本次请求，其次回退到历史记录
         repo_url = request.repo_url or (history_record.get("repo_url") if history_record else None)
 
         if not repo_url:
             raise HTTPException(
                 status_code=400,
-                detail="github 任务需要 repo_url，或者提供一个有效的 history_record_id。"
+                detail="github 任务需要 repo_url，或者提供一个有效的 history_record_id / session_id。"
             )
 
         state = build_initial_state(
@@ -197,27 +247,25 @@ def analyze(request: AnalyzeRequest) -> AnalyzeResponse:
             repo_url=repo_url,
         )
 
-        # ===== 新增：如果有历史记录，就把 GitHub artifact 回填进 state =====
         if history_record:
             state["repo_readme"] = history_record.get("repo_readme") or ""
             state["repo_tree"] = history_record.get("repo_tree") or ""
             state["repo_dependency_text"] = history_record.get("repo_dependency_text") or ""
             state["repo_config_text"] = history_record.get("repo_config_text") or ""
-
-            # 这两个字段是为了让 agent 知道这是追问模式
-            state["history_record_id"] = request.history_record_id
+            state["history_record_id"] = history_record.get("id")
             state["followup_mode"] = True
 
     else:
         raise HTTPException(status_code=400, detail="不支持的任务类型。")
 
-    return _run_workflow(state)
+    return _run_workflow(state, session_id=session_id)
 
 
 @router.post("/analyze-document-upload", response_model=AnalyzeResponse)
 def analyze_document_upload(
     file: UploadFile = File(...),
     query: str = Form("帮我总结一下这篇文档的核心方法和优缺点"),
+    session_id: Optional[str] = Form(None),
 ) -> AnalyzeResponse:
     try:
         saved_path = _save_uploaded_pdf(file)
@@ -227,7 +275,10 @@ def analyze_document_upload(
             document_path=saved_path,
         )
 
-        return _run_workflow(state)
+        normalized_session_id = _normalize_session_id(session_id)
+        real_session_id = normalized_session_id or uuid4().hex
+
+        return _run_workflow(state, session_id=real_session_id)
 
     except HTTPException:
         raise

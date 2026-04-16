@@ -67,6 +67,9 @@ class ResearchFlowState(TypedDict):
     history_record_id: Optional[int]
     followup_mode: bool
 
+    history_record_id: Optional[int]
+    followup_mode: bool
+
 def build_initial_state(
     user_query: str,
     document_path: Optional[str] = None,
@@ -96,6 +99,9 @@ def build_initial_state(
         "analysis_result": "",
         "final_report": "",
         "messages": [],
+        "history_record_id": None,
+        "followup_mode": False,
+        
         "history_record_id": None,
         "followup_mode": False,
     }
