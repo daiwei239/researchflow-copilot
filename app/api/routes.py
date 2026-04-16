@@ -24,6 +24,7 @@ class AnalyzeRequest(BaseModel):
     document_path: Optional[str] = None
     source_text: Optional[str] = None
     repo_url: Optional[str] = None
+    history_record_id: Optional[int] = None
 
 
 class AnalyzeResponse(BaseModel):
@@ -171,13 +172,41 @@ def analyze(request: AnalyzeRequest) -> AnalyzeResponse:
         )
 
     elif request.task == "github":
-        if not request.repo_url:
-            raise HTTPException(status_code=400, detail="github 任务需要 repo_url。")
+        # ===== 新增：支持基于历史记录继续追问 =====
+        history_record = None
+
+        if request.history_record_id is not None:
+            history_record = get_analysis_record(request.history_record_id)
+            if history_record is None:
+                raise HTTPException(status_code=404, detail="history_record_id 对应的历史记录不存在。")
+
+            if history_record.get("task_type") != "github_analysis":
+                raise HTTPException(status_code=400, detail="history_record_id 对应记录不是 github_analysis。")
+
+        # repo_url 优先用本次请求，其次回退到历史记录
+        repo_url = request.repo_url or (history_record.get("repo_url") if history_record else None)
+
+        if not repo_url:
+            raise HTTPException(
+                status_code=400,
+                detail="github 任务需要 repo_url，或者提供一个有效的 history_record_id。"
+            )
 
         state = build_initial_state(
             user_query=request.query or "请帮我分析这个仓库的定位、技术栈、是否包含 agent 能力，以及它是否适合拿来学习和写进简历。",
-            repo_url=request.repo_url,
+            repo_url=repo_url,
         )
+
+        # ===== 新增：如果有历史记录，就把 GitHub artifact 回填进 state =====
+        if history_record:
+            state["repo_readme"] = history_record.get("repo_readme") or ""
+            state["repo_tree"] = history_record.get("repo_tree") or ""
+            state["repo_dependency_text"] = history_record.get("repo_dependency_text") or ""
+            state["repo_config_text"] = history_record.get("repo_config_text") or ""
+
+            # 这两个字段是为了让 agent 知道这是追问模式
+            state["history_record_id"] = request.history_record_id
+            state["followup_mode"] = True
 
     else:
         raise HTTPException(status_code=400, detail="不支持的任务类型。")

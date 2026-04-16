@@ -15,45 +15,64 @@ def _truncate_text(text: str, max_chars: int, suffix: str = "\n\n[内容过长�
 
 def run_github_analysis_agent(state: ResearchFlowState) -> dict:
     """
-    GitHubAnalysisAgent（增强版）:
-    1. 根据 repo_url 抓取 README / 仓库树 / 依赖文件 / 配置文件
-    2. 基于这些上下文做仓库分析
-    3. 返回增量更新 dict
+    GitHubAnalysisAgent（支持复用历史 artifact）
+    1. 如果 state 中已有 repo_readme / repo_tree / repo_dependency_text / repo_config_text，
+       则直接复用，不重新 fetch
+    2. 否则根据 repo_url 抓取仓库信息
+    3. 基于这些上下文做仓库分析
+    4. 返回增量更新 dict
     """
     repo_url = state.get("repo_url", "") or ""
     user_query = state.get("user_query", "") or state.get("user_input", "") or ""
 
-    if not repo_url.strip():
-        return {
-            "repo_url": repo_url,
-            "analysis_result": "没有收到可分析的 GitHub 仓库链接。",
-            "messages": [
-                {
-                    "role": "system",
-                    "content": "GitHubAnalysisAgent: repo_url 为空，未执行仓库分析。"
-                }
-            ],
-        }
+    # ===== 新增：优先读取 state 中已有的 artifact =====
+    repo_readme = state.get("repo_readme", "") or ""
+    repo_tree = state.get("repo_tree", "") or ""
+    repo_dependency_text = state.get("repo_dependency_text", "") or ""
+    repo_config_text = state.get("repo_config_text", "") or ""
 
-    try:
-        repo_info = fetch_github_repo_info(repo_url)
+    has_existing_artifacts = any([
+        repo_readme.strip(),
+        repo_tree.strip(),
+        repo_dependency_text.strip(),
+        repo_config_text.strip(),
+    ])
 
-        repo_readme = repo_info.get("repo_readme", "")
-        repo_tree = repo_info.get("repo_tree", "")
-        repo_dependency_text = repo_info.get("repo_dependency_text", "")
-        repo_config_text = repo_info.get("repo_config_text", "")
+    artifact_source = "history" if has_existing_artifacts else "fetcher"
 
-    except Exception as e:
-        return {
-            "repo_url": repo_url,
-            "analysis_result": f"GitHubAnalysisAgent 获取仓库信息失败：{str(e)}",
-            "messages": [
-                {
-                    "role": "system",
-                    "content": f"GitHubAnalysisAgent: 获取仓库信息失败，错误信息：{str(e)}"
-                }
-            ],
-        }
+    # ===== 只有在没有已有 artifact 时，才去抓 GitHub =====
+    if not has_existing_artifacts:
+        if not repo_url.strip():
+            return {
+                "repo_url": repo_url,
+                "analysis_result": "没有收到可分析的 GitHub 仓库链接，也没有可复用的历史仓库上下文。",
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": "GitHubAnalysisAgent: repo_url 为空且无历史 artifact，未执行仓库分析。"
+                    }
+                ],
+            }
+
+        try:
+            repo_info = fetch_github_repo_info(repo_url)
+
+            repo_readme = repo_info.get("repo_readme", "")
+            repo_tree = repo_info.get("repo_tree", "")
+            repo_dependency_text = repo_info.get("repo_dependency_text", "")
+            repo_config_text = repo_info.get("repo_config_text", "")
+
+        except Exception as e:
+            return {
+                "repo_url": repo_url,
+                "analysis_result": f"GitHubAnalysisAgent 获取仓库信息失败：{str(e)}",
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": f"GitHubAnalysisAgent: 获取仓库信息失败，错误信息：{str(e)}"
+                    }
+                ],
+            }
 
     repo_readme = _truncate_text(repo_readme, 12000, "\n\n[README 内容过长，已截断]")
     repo_tree = _truncate_text(repo_tree, 6000, "\n\n[目录树内容过长，已截断]")
@@ -88,6 +107,9 @@ def run_github_analysis_agent(state: ResearchFlowState) -> dict:
         base_url=config.base_url,
     )
 
+    # ===== 新增：如果是基于历史记录的追问，则提示模型更聚焦当前问题 =====
+    followup_mode = bool(state.get("history_record_id")) or bool(state.get("followup_mode"))
+
     system_prompt = """
 你是一个 GitHub 仓库分析 Agent。
 你的任务是：基于 README、仓库目录结构、依赖文件和配置文件，对仓库进行结构化分析。
@@ -115,14 +137,18 @@ def run_github_analysis_agent(state: ResearchFlowState) -> dict:
    - Tool Use / MCP
    - API / 服务化
 6. resume_value 要站在“是否适合写进实习简历项目”的角度判断。
+7. 如果当前是基于历史仓库上下文的追问，请优先围绕用户当前问题给出更聚焦的分析，不要重复无关内容。
 """.strip()
 
     user_prompt = f"""
 用户问题：
 {user_query or "请分析该仓库的定位、技术栈、Agent 特性、学习价值和简历价值。"}
 
+当前模式：
+{"基于历史 artifact 的追问分析" if followup_mode else "首次仓库分析"}
+
 仓库链接：
-{repo_url}
+{repo_url or "未提供"}
 
 README：
 {repo_readme or "未提供"}
@@ -163,6 +189,7 @@ README：
                     "role": "system",
                     "content": (
                         "GitHubAnalysisAgent: 已完成增强版仓库分析，"
+                        f"artifact_source={artifact_source}，"
                         f"README 长度为 {len(repo_readme)}，"
                         f"repo_tree 长度为 {len(repo_tree)}，"
                         f"dependency_text 长度为 {len(repo_dependency_text)}，"

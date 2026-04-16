@@ -63,7 +63,9 @@ class ResearchFlowState(TypedDict):
 
     # 过程消息
     messages: Annotated[list[Message], operator.add]
-
+    
+    history_record_id: Optional[int]
+    followup_mode: bool
 
 def build_initial_state(
     user_query: str,
@@ -94,4 +96,6 @@ def build_initial_state(
         "analysis_result": "",
         "final_report": "",
         "messages": [],
+        "history_record_id": None,
+        "followup_mode": False,
     }
