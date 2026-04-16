@@ -121,23 +121,34 @@ def run_github_analysis_agent(state: ResearchFlowState) -> dict:
   "agent_features": "...",
   "learning_value": "...",
   "resume_value": "...",
-  "limitations": "..."
+  "limitations": "...",
+  "highlights": ["...", "...", "..."],
+  "interview_points": ["...", "...", "..."],
+  "improvement_directions": ["...", "...", "..."],
+  "difficulty_level": "...",
+  "suitable_for": "..."
 }
+
+字段说明：
+- project_summary: 项目定位与核心目标
+- tech_stack: 技术栈总结
+- agent_features: 是否体现 Agent / Multi-Agent / Workflow / Memory / RAG / Tool Use / API 等能力
+- learning_value: 适合从中学到什么
+- resume_value: 是否适合写进简历，以及为什么
+- limitations: 当前项目的不足、局限、门槛或风险
+- highlights: 最值得讲的 3 个亮点
+- interview_points: 面试中最值得展开讲的 3 个技术点
+- improvement_directions: 如果要二次开发/改造成自己的项目，最值得做的 3 个方向
+- difficulty_level: 项目难度（如：初级 / 中级 / 中高级 / 高级）
+- suitable_for: 更适合哪类用途（学习项目 / 简历项目 / 研究原型 / 工程原型）
 
 要求：
 1. 严格基于给定仓库信息，不要虚构。
 2. 用中文输出。
 3. 必须输出合法 JSON，不要加 markdown 代码块。
 4. 如果信息不足，请明确写“根据当前仓库信息，信息不足以完全判断”。
-5. agent_features 要重点判断是否体现了：
-   - Agent / Multi-Agent
-   - RAG / Retrieval
-   - Workflow / Orchestration
-   - Memory
-   - Tool Use / MCP
-   - API / 服务化
-6. resume_value 要站在“是否适合写进实习简历项目”的角度判断。
-7. 如果当前是基于历史仓库上下文的追问，请优先围绕用户当前问题给出更聚焦的分析，不要重复无关内容。
+5. highlights / interview_points / improvement_directions 尽量各给 3 条。
+6. 如果当前是基于历史仓库上下文的追问，请优先围绕用户当前问题给出更聚焦的分析，不要重复无关内容。
 """.strip()
 
     user_prompt = f"""
@@ -163,6 +174,11 @@ README：
 {repo_config_text or "未提供"}
 
 请输出 JSON 分析结果。
+
+特别注意：
+1. 如果这是首次分析，请给出完整的项目分析。
+2. 如果这是追问，请优先回答用户当前问题，但仍保持 JSON 结构完整。
+3. 对“简历价值”“面试可讲点”“二次开发建议”要尽量具体，不要空泛。
 """.strip()
 
     try:

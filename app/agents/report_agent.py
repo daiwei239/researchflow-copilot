@@ -1,14 +1,23 @@
 import json
 import re
+from typing import Any
 
 from app.workflow.state import ResearchFlowState
 
-
 def _safe_load_json(text: str) -> dict:
     """
-    先直接 json.loads；
-    如果因为非法反斜杠失败，则把“非合法转义的单个反斜杠”补成双反斜杠后再解析。
+    更稳健地解析模型输出的 JSON：
+    1. 去掉 markdown 代码块 ```json ... ```
+    2. 直接 json.loads
+    3. 如果因为非法反斜杠失败，则修复后再解析
     """
+    text = text.strip()
+
+    # 先去掉 markdown 代码块外壳
+    code_block_match = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, flags=re.DOTALL)
+    if code_block_match:
+        text = code_block_match.group(1).strip()
+
     try:
         return json.loads(text)
     except json.JSONDecodeError:
@@ -19,12 +28,49 @@ def _safe_load_json(text: str) -> dict:
         )
         return json.loads(fixed)
 
+def _normalize_to_list(value: Any) -> list[str]:
+    """
+    把 list / str / None 统一转成 list[str]
+    """
+    if value is None:
+        return []
+
+    if isinstance(value, list):
+        result = []
+        for item in value:
+            text = str(item).strip()
+            if text:
+                result.append(text)
+        return result
+
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return []
+
+        # 如果模型偷懒返回一个大字符串，尽量按换行切
+        if "\n" in text:
+            parts = [part.strip("•- \t") for part in text.splitlines()]
+            return [p for p in parts if p]
+
+        return [text]
+
+    text = str(value).strip()
+    return [text] if text else []
+
+
+def _render_list_section(value: Any, empty_text: str = "未提供") -> str:
+    items = _normalize_to_list(value)
+    if not items:
+        return empty_text
+    return "\n".join(f"- {item}" for item in items)
+
 
 def run_report_agent(state: ResearchFlowState) -> dict:
     """
     ReportAgent（支持 document 任务分解式 multi-agent + reviewer 汇总）:
     1. document_analysis：优先汇总各子任务结果
-    2. jd / github：继续走原有 analysis_result JSON 解析逻辑
+    2. jd / github：继续走 analysis_result JSON 解析逻辑
     3. 返回增量更新 dict
     """
     task_type = state["task_type"]
@@ -147,6 +193,21 @@ def run_report_agent(state: ResearchFlowState) -> dict:
 
 ## 是否适合写进简历
 {data.get("resume_value", "未提供")}
+
+## 项目亮点
+{_render_list_section(data.get("highlights"))}
+
+## 面试可讲点
+{_render_list_section(data.get("interview_points"))}
+
+## 二次开发建议
+{_render_list_section(data.get("improvement_directions"))}
+
+## 难度等级
+{data.get("difficulty_level", "未提供")}
+
+## 更适合的用途
+{data.get("suitable_for", "未提供")}
 
 ## 局限与注意点
 {data.get("limitations", "未提供")}
