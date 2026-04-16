@@ -4,6 +4,7 @@ from typing import Any
 
 from app.workflow.state import ResearchFlowState
 
+
 def _safe_load_json(text: str) -> dict:
     """
     更稳健地解析模型输出的 JSON：
@@ -27,6 +28,7 @@ def _safe_load_json(text: str) -> dict:
             text,
         )
         return json.loads(fixed)
+
 
 def _normalize_to_list(value: Any) -> list[str]:
     """
@@ -68,9 +70,9 @@ def _render_list_section(value: Any, empty_text: str = "未提供") -> str:
 
 def run_report_agent(state: ResearchFlowState) -> dict:
     """
-    ReportAgent（支持 document 任务分解式 multi-agent + reviewer 汇总）:
-    1. document_analysis：优先汇总各子任务结果
-    2. jd / github：继续走 analysis_result JSON 解析逻辑
+    ReportAgent：
+    1. document_analysis：优先汇总各字段级 sub-agent 结果，生成“论文分析报告”
+    2. jd_analysis / github_analysis：继续走 JSON 解析逻辑
     3. 返回增量更新 dict
     """
     task_type = state["task_type"]
@@ -92,15 +94,15 @@ def run_report_agent(state: ResearchFlowState) -> dict:
             limitations_result,
             conclusion_result,
         ]):
-            final_report = f"""# 文档分析报告
+            final_report = f"""# 论文分析报告
 
-## 摘要
+## 论文摘要
 {summary_result or "未提供"}
 
 ## 核心方法
 {method_result or "未提供"}
 
-## 优点
+## 关键创新点与优点
 {strengths_result or "未提供"}
 
 ## 局限
@@ -118,7 +120,7 @@ def run_report_agent(state: ResearchFlowState) -> dict:
                 "messages": [
                     {
                         "role": "system",
-                        "content": f"ReportAgent: 已汇总 document sub-agents 结果并生成最终报告，final_report 长度为 {len(final_report)}。"
+                        "content": f"ReportAgent: 已汇总 document sub-agents 结果并生成论文分析报告，final_report 长度为 {len(final_report)}。"
                     }
                 ],
             }
@@ -139,15 +141,15 @@ def run_report_agent(state: ResearchFlowState) -> dict:
         data = _safe_load_json(analysis_result)
 
         if task_type == "document_analysis":
-            final_report = f"""# 文档分析报告
+            final_report = f"""# 论文分析报告
 
-## 摘要
+## 论文摘要
 {data.get("summary", "未提供")}
 
 ## 核心方法
 {data.get("core_method", "未提供")}
 
-## 优点
+## 关键创新点与优点
 {data.get("strengths", "未提供")}
 
 ## 局限
