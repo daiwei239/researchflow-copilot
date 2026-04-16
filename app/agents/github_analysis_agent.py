@@ -1,7 +1,7 @@
 from openai import OpenAI
 
 from app.config import get_config
-from app.tools.github_fetcher import fetch_github_repo_info
+from app.skills.internal.github_fetch_skill.skill import GithubFetchSkill
 from app.workflow.state import ResearchFlowState
 
 
@@ -55,7 +55,12 @@ def run_github_analysis_agent(state: ResearchFlowState) -> dict:
             }
 
         try:
-            repo_info = fetch_github_repo_info(repo_url)
+            skill = GithubFetchSkill()
+            skill_result = skill.run(repo_url=repo_url)
+            repo_info = skill_result.get("result") or {}
+
+            if not skill_result.get("success", False):
+                raise RuntimeError(skill_result.get("error") or "GithubFetchSkill failed")
 
             repo_readme = repo_info.get("repo_readme", "")
             repo_tree = repo_info.get("repo_tree", "")
