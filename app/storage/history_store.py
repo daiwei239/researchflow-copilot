@@ -82,6 +82,24 @@ def init_history_db() -> None:
             """
         )
 
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS analysis_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT UNIQUE NOT NULL,
+                active_task_type TEXT,
+                active_mode TEXT,
+                current_document_paths_json TEXT,
+                current_repo_url TEXT,
+                latest_record_id INTEGER,
+                latest_user_query TEXT,
+                latest_report_id INTEGER,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+
         _ensure_columns(conn)
         conn.commit()
     finally:

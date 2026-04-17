@@ -110,9 +110,43 @@ def run_report_agent(state: ResearchFlowState) -> dict:
                 ],
             }
 
+    if task_type == "compare_analysis":
+        compare_summary_result = state["compare_summary_result"].strip()
+        compare_dimensions_result = state["compare_dimensions_result"].strip()
+        compare_conclusion_result = state["compare_conclusion_result"].strip()
+
+        if any(
+            [
+                compare_summary_result,
+                compare_dimensions_result,
+                compare_conclusion_result,
+            ]
+        ):
+            skill = ReportRenderSkill()
+            skill_result = skill.run(
+                task_type=task_type,
+                compare_summary_result=compare_summary_result,
+                compare_dimensions_result=compare_dimensions_result,
+                compare_conclusion_result=compare_conclusion_result,
+            )
+            final_report = skill_result.get("result", "")
+
+            return {
+                "final_report": final_report,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "ReportAgent: rendered final report via ReportRenderSkill "
+                            f"from compare-analysis fields, final_report length={len(final_report)}."
+                        ),
+                    }
+                ],
+            }
+
     if not analysis_result.strip():
         return {
-            "final_report": "# 分析报告\n\n当前没有可用的分析结果。",
+            "final_report": "# 分析报告\n\n未提供可渲染的分析结果。",
             "messages": [
                 {
                     "role": "system",
@@ -135,7 +169,7 @@ def run_report_agent(state: ResearchFlowState) -> dict:
         elif task_type == "jd_analysis":
             final_report = f"""# 岗位 JD 分析报告
 
-## 岗位概览
+## 岗位概述
 {data.get("job_overview", "未提供")}
 
 ## 核心要求
@@ -152,6 +186,14 @@ def run_report_agent(state: ResearchFlowState) -> dict:
 """.strip()
 
         elif task_type == "github_analysis":
+            skill = ReportRenderSkill()
+            skill_result = skill.run(
+                task_type=task_type,
+                analysis_result=analysis_result,
+            )
+            final_report = skill_result.get("result", "")
+
+        elif task_type == "compare_analysis":
             skill = ReportRenderSkill()
             skill_result = skill.run(
                 task_type=task_type,

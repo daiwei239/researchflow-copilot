@@ -61,12 +61,17 @@ def _render_list_section(value: Any, empty_text: str = "未提供") -> str:
 class ReportRenderSkill(BaseSkill):
     name = "report_render_skill"
     description = (
-        "Render final markdown reports for document and GitHub analysis workflows "
-        "from structured inputs."
+        "Render final markdown reports from structured inputs for document, GitHub, "
+        "and compare-analysis workflows."
     )
     version = "0.1.0"
     skill_type = "internal"
-    supported_tasks = ["document_analysis", "github_analysis", "final_report_render"]
+    supported_tasks = [
+        "document_analysis",
+        "github_analysis",
+        "compare_analysis",
+        "final_report_render",
+    ]
 
     def run(self, **kwargs) -> SkillResult:
         task_type = kwargs.get("task_type", "")
@@ -129,8 +134,55 @@ class ReportRenderSkill(BaseSkill):
                         "error": None,
                     }
 
+            if task_type == "compare_analysis":
+                compare_summary_result = (
+                    kwargs.get("compare_summary_result") or ""
+                ).strip()
+                compare_dimensions_result = (
+                    kwargs.get("compare_dimensions_result") or ""
+                ).strip()
+                compare_conclusion_result = (
+                    kwargs.get("compare_conclusion_result") or ""
+                ).strip()
+
+                if any(
+                    [
+                        compare_summary_result,
+                        compare_dimensions_result,
+                        compare_conclusion_result,
+                    ]
+                ):
+                    final_report = f"""# 多文档对比分析报告
+
+## 对比摘要
+{compare_summary_result or "未提供"}
+
+## 核心差异维度
+{compare_dimensions_result or "未提供"}
+
+## 针对用户问题的对比结论
+{compare_conclusion_result or "未提供"}
+""".strip()
+
+                    messages.append(
+                        {
+                            "role": "system",
+                            "content": "ReportRenderSkill: rendered compare report from compare-analysis fields.",
+                        }
+                    )
+                    return {
+                        "success": True,
+                        "result": final_report,
+                        "meta": {
+                            "task_type": task_type,
+                            "render_path": "compare_analysis_fields",
+                            "messages": messages,
+                        },
+                        "error": None,
+                    }
+
             if not analysis_result:
-                final_report = "# 分析报告\n\n当前没有可用的分析结果。"
+                final_report = "# 分析报告\n\n未提供可渲染的分析结果。"
                 messages.append(
                     {
                         "role": "system",
@@ -171,15 +223,15 @@ class ReportRenderSkill(BaseSkill):
                 render_path = "document_analysis_json"
 
             elif task_type == "github_analysis":
-                final_report = f"""# GitHub 仓库分析报告
+                final_report = f"""# GitHub 项目分析报告
 
-## 项目概览
+## 项目概述
 {data.get("project_summary", "未提供")}
 
 ## 技术栈
 {data.get("tech_stack", "未提供")}
 
-## Agent / RAG / Workflow / Memory 特性
+## Agent / RAG / Workflow / Memory 能力
 {data.get("agent_features", "未提供")}
 
 ## 学习价值
@@ -191,10 +243,10 @@ class ReportRenderSkill(BaseSkill):
 ## 项目亮点
 {_render_list_section(data.get("highlights"))}
 
-## 面试可聊点
+## 面试切入点
 {_render_list_section(data.get("interview_points"))}
 
-## 可改进方向
+## 改进方向
 {_render_list_section(data.get("improvement_directions"))}
 
 ## 难度级别
@@ -203,10 +255,24 @@ class ReportRenderSkill(BaseSkill):
 ## 适合人群
 {data.get("suitable_for", "未提供")}
 
-## 局限与风险
+## 局限性
 {data.get("limitations", "未提供")}
 """.strip()
                 render_path = "github_analysis_json"
+
+            elif task_type == "compare_analysis":
+                final_report = f"""# 多文档对比分析报告
+
+## 对比摘要
+{data.get("compare_summary_result", data.get("compare_summary", "未提供"))}
+
+## 核心差异维度
+{data.get("compare_dimensions_result", data.get("compare_dimensions", "未提供"))}
+
+## 针对用户问题的对比结论
+{data.get("compare_conclusion_result", data.get("compare_conclusion", "未提供"))}
+""".strip()
+                render_path = "compare_analysis_json"
 
             else:
                 final_report = f"# 分析报告\n\n{analysis_result}"

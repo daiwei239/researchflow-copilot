@@ -1,3 +1,6 @@
+from app.skills.internal.compare_conclusion_skill.skill import CompareConclusionSkill
+from app.skills.internal.compare_dimensions_skill.skill import CompareDimensionsSkill
+from app.skills.internal.compare_summary_skill.skill import CompareSummarySkill
 from app.skills.internal.conclusion_skill.skill import ConclusionSkill
 from app.skills.internal.github_fetch_skill.skill import GithubFetchSkill
 from app.skills.internal.innovation_strengths_skill.skill import (
@@ -20,6 +23,9 @@ def load_internal_skills(registry: SkillRegistry) -> SkillRegistry:
     registry.register(LimitationsSkill())
     registry.register(ConclusionSkill())
     registry.register(ReviewSkill())
+    registry.register(CompareSummarySkill())
+    registry.register(CompareDimensionsSkill())
+    registry.register(CompareConclusionSkill())
     registry.register(GithubFetchSkill())
     registry.register(ReportRenderSkill())
     return registry

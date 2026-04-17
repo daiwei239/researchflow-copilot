@@ -32,9 +32,10 @@ def _normalize_session_id(session_id: Optional[str]) -> Optional[str]:
 
 
 class AnalyzeRequest(BaseModel):
-    task: Literal["document", "jd", "github"]
+    task: Literal["document", "jd", "github", "compare"]
     query: Optional[str] = ""
     document_path: Optional[str] = None
+    document_paths: Optional[list[str]] = None
     source_text: Optional[str] = None
     repo_url: Optional[str] = None
     history_record_id: Optional[int] = None
@@ -93,6 +94,7 @@ def _task_to_state_task_type(task: str) -> str:
         "document": "document_analysis",
         "jd": "jd_analysis",
         "github": "github_analysis",
+        "compare": "compare_analysis",
     }
     return mapping[task]
 
@@ -214,6 +216,20 @@ def analyze(request: AnalyzeRequest) -> AnalyzeResponse:
             state["limitations_result"] = history_record.get("limitations_result") or ""
             state["conclusion_result"] = history_record.get("conclusion_result") or ""
             state["review_result"] = history_record.get("review_result") or ""
+
+    elif request.task == "compare":
+        document_paths = request.document_paths
+
+        if not document_paths or len(document_paths) < 2:
+            raise HTTPException(
+                status_code=400,
+                detail="compare 任务需要 document_paths，且至少包含 2 个文档路径。",
+            )
+
+        state = build_initial_state(
+            user_query=request.query or "请对这些文档进行对比分析，并给出总结结论。",
+            document_paths=document_paths,
+        )
 
     elif request.task == "jd":
         source_text = request.source_text or (history_record.get("source_text") if history_record else None)

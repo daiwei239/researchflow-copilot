@@ -38,6 +38,7 @@ class ResearchFlowState(TypedDict):
 
     # 文档路径（给 PDF 场景用）
     document_path: Optional[str]
+    document_paths: Optional[list[str]]
 
     # 检索出来的上下文（给文档分析场景用）
     retrieved_context: str
@@ -51,6 +52,9 @@ class ResearchFlowState(TypedDict):
     strengths_result: str
     limitations_result: str
     conclusion_result: str
+    compare_summary_result: str
+    compare_dimensions_result: str
+    compare_conclusion_result: str
 
     # Reviewer / Critic 结果
     review_result: str
@@ -73,6 +77,7 @@ class ResearchFlowState(TypedDict):
 def build_initial_state(
     user_query: str,
     document_path: Optional[str] = None,
+    document_paths: Optional[list[str]] = None,
     source_text: Optional[str] = None,
     repo_url: Optional[str] = None,
 ) -> ResearchFlowState:
@@ -88,6 +93,7 @@ def build_initial_state(
 
         "task_type": "unknown",
         "document_path": document_path,
+        "document_paths": document_paths,
         "retrieved_context": "",
         "planning_result": "",
         "summary_result": "",
@@ -95,6 +101,9 @@ def build_initial_state(
         "strengths_result": "",
         "limitations_result": "",
         "conclusion_result": "",
+        "compare_summary_result": "",
+        "compare_dimensions_result": "",
+        "compare_conclusion_result": "",
         "review_result": "",
         "analysis_result": "",
         "final_report": "",
