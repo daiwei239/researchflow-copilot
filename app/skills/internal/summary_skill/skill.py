@@ -15,6 +15,13 @@ class SummarySkill(BaseSkill):
     supported_tasks = ["document_analysis", "paper_summary", "followup_document_qa"]
 
     def run(self, **kwargs) -> SkillResult:
+        compact_summary = (kwargs.get("compact_summary") or "").strip()
+        user_query = kwargs.get("user_query", "")
+        if compact_summary:
+            user_query = f"{user_query}\n\n[Compact Session Summary]\n{compact_summary}"
+        payload = dict(kwargs)
+        payload["user_query"] = user_query
+
         return run_document_agent_skill(
             agent_runner=lambda state: run_summary_impl(
                 user_query=state["user_query"],
@@ -23,5 +30,5 @@ class SummarySkill(BaseSkill):
             ),
             result_field="summary_result",
             skill_name=self.name,
-            **kwargs,
+            **payload,
         )

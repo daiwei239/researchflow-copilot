@@ -15,6 +15,11 @@ class ProjectConfig:
     rag_chunk_size: int
     rag_chunk_overlap: int
     rag_top_k: int
+    compact_enabled: bool
+    compact_trigger_by_message_count: int
+    compact_trigger_by_turn_count: int
+    compact_max_history_messages: int
+    compact_summary_max_chars: int
     default_task_type: str = "unknown"
 
 
@@ -30,6 +35,11 @@ def get_config()->ProjectConfig:
         rag_chunk_size=int(os.getenv("RAG_CHUNK_SIZE","500")),
         rag_chunk_overlap=int(os.getenv("RAG_CHUNK_OVERLAP","100")),
         rag_top_k=int(os.getenv("RAG_TOP_K","5")),
+        compact_enabled=os.getenv("COMPACT_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
+        compact_trigger_by_message_count=int(os.getenv("COMPACT_TRIGGER_BY_MESSAGE_COUNT", "20")),
+        compact_trigger_by_turn_count=int(os.getenv("COMPACT_TRIGGER_BY_TURN_COUNT", "6")),
+        compact_max_history_messages=int(os.getenv("COMPACT_MAX_HISTORY_MESSAGES", "6")),
+        compact_summary_max_chars=int(os.getenv("COMPACT_SUMMARY_MAX_CHARS", "2000")),
     )
 
 def ensure_directories()->None:

@@ -13,36 +13,67 @@ def _get_db_path() -> str:
     return str(db_path)
 
 
-def _ensure_columns(conn: sqlite3.Connection) -> None:
-    """
-    兼容已有老表结构，自动补齐新增字段。
-    """
-    rows = conn.execute("PRAGMA table_info(analysis_history)").fetchall()
+def _ensure_table_columns(
+    conn: sqlite3.Connection,
+    table_name: str,
+    required_columns: dict[str, str],
+) -> None:
+    rows = conn.execute(f"PRAGMA table_info({table_name})").fetchall()
     existing_columns = {row[1] for row in rows}
 
-    required_columns = {
-        # ===== 新增：统一会话层 =====
-        "session_id": "TEXT",
-        "retrieved_context": "TEXT",
-        # ===== document_analysis 多阶段字段 =====
-        "planning_result": "TEXT",
-        "summary_result": "TEXT",
-        "method_result": "TEXT",
-        "strengths_result": "TEXT",
-        "limitations_result": "TEXT",
-        "conclusion_result": "TEXT",
-        "review_result": "TEXT",
+    for column_name, column_type in required_columns.items():
+        if column_name not in existing_columns:
+            conn.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}")
 
-        # ===== GitHub artifact 字段 =====
-        "repo_readme": "TEXT",
-        "repo_tree": "TEXT",
-        "repo_dependency_text": "TEXT",
-        "repo_config_text": "TEXT",
-    }
 
-    for col, col_type in required_columns.items():
-        if col not in existing_columns:
-            conn.execute(f"ALTER TABLE analysis_history ADD COLUMN {col} {col_type}")
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    _ensure_table_columns(
+        conn,
+        "analysis_history",
+        {
+            "session_id": "TEXT",
+            "retrieved_context": "TEXT",
+            "planning_result": "TEXT",
+            "summary_result": "TEXT",
+            "method_result": "TEXT",
+            "strengths_result": "TEXT",
+            "limitations_result": "TEXT",
+            "conclusion_result": "TEXT",
+            "review_result": "TEXT",
+            "repo_readme": "TEXT",
+            "repo_tree": "TEXT",
+            "repo_dependency_text": "TEXT",
+            "repo_config_text": "TEXT",
+        },
+    )
+    _ensure_table_columns(
+        conn,
+        "analysis_sessions",
+        {
+            "active_task_type": "TEXT",
+            "active_mode": "TEXT",
+            "current_document_paths_json": "TEXT",
+            "current_repo_url": "TEXT",
+            "latest_record_id": "INTEGER",
+            "latest_user_query": "TEXT",
+            "latest_report_id": "INTEGER",
+            "active_state_json": "TEXT",
+            "compacted_history_json": "TEXT",
+            "compact_summary_text": "TEXT",
+            "created_at": "TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP",
+            "updated_at": "TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP",
+        },
+    )
+
+
+def _deserialize_json_value(raw_value: Any, default: Any = None) -> Any:
+    if raw_value in (None, ""):
+        return default
+
+    try:
+        return json.loads(raw_value)
+    except (TypeError, json.JSONDecodeError):
+        return default
 
 
 def _deserialize_session_row(row: sqlite3.Row | None) -> dict[str, Any] | None:
@@ -50,23 +81,22 @@ def _deserialize_session_row(row: sqlite3.Row | None) -> dict[str, Any] | None:
         return None
 
     session = dict(row)
-    current_document_paths_json = session.pop("current_document_paths_json", None)
-
-    if current_document_paths_json:
-        try:
-            session["current_document_paths"] = json.loads(current_document_paths_json)
-        except json.JSONDecodeError:
-            session["current_document_paths"] = []
-    else:
-        session["current_document_paths"] = None
-
+    session["current_document_paths"] = _deserialize_json_value(
+        session.pop("current_document_paths_json", None),
+        None,
+    )
+    session["active_state"] = _deserialize_json_value(
+        session.pop("active_state_json", None),
+        None,
+    )
+    session["compacted_history"] = _deserialize_json_value(
+        session.pop("compacted_history_json", None),
+        [],
+    )
     return session
 
 
 def init_history_db() -> None:
-    """
-    初始化 SQLite 数据库和表，并做轻量字段迁移。
-    """
     db_path = _get_db_path()
 
     conn = sqlite3.connect(db_path)
@@ -99,7 +129,6 @@ def init_history_db() -> None:
             )
             """
         )
-
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS analysis_sessions (
@@ -112,6 +141,9 @@ def init_history_db() -> None:
                 latest_record_id INTEGER,
                 latest_user_query TEXT,
                 latest_report_id INTEGER,
+                active_state_json TEXT,
+                compacted_history_json TEXT,
+                compact_summary_text TEXT,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
@@ -125,6 +157,7 @@ def init_history_db() -> None:
 
 
 def get_session(session_id: str) -> dict[str, Any] | None:
+    init_history_db()
     db_path = _get_db_path()
 
     conn = sqlite3.connect(db_path)
@@ -142,6 +175,9 @@ def get_session(session_id: str) -> dict[str, Any] | None:
                 latest_record_id,
                 latest_user_query,
                 latest_report_id,
+                active_state_json,
+                compacted_history_json,
+                compact_summary_text,
                 created_at,
                 updated_at
             FROM analysis_sessions
@@ -149,13 +185,13 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             """,
             (session_id,),
         ).fetchone()
-
         return _deserialize_session_row(row)
     finally:
         conn.close()
 
 
 def create_or_get_session(session_id: str) -> dict[str, Any]:
+    init_history_db()
     existing = get_session(session_id)
     if existing is not None:
         return existing
@@ -166,9 +202,8 @@ def create_or_get_session(session_id: str) -> dict[str, Any]:
     try:
         conn.execute(
             """
-            INSERT INTO analysis_sessions (
-                session_id
-            ) VALUES (?)
+            INSERT INTO analysis_sessions (session_id)
+            VALUES (?)
             """,
             (session_id,),
         )
@@ -191,7 +226,11 @@ def update_session_state(
     latest_record_id: int | None = None,
     latest_user_query: str | None = None,
     latest_report_id: int | None = None,
+    active_state: dict[str, Any] | None = None,
+    compacted_history: list[dict[str, Any]] | None = None,
+    compact_summary_text: str | None = None,
 ) -> None:
+    init_history_db()
     create_or_get_session(session_id)
 
     updates: list[str] = []
@@ -224,6 +263,18 @@ def update_session_state(
     if latest_report_id is not None:
         updates.append("latest_report_id = ?")
         values.append(latest_report_id)
+
+    if active_state is not None:
+        updates.append("active_state_json = ?")
+        values.append(json.dumps(active_state, ensure_ascii=False))
+
+    if compacted_history is not None:
+        updates.append("compacted_history_json = ?")
+        values.append(json.dumps(compacted_history, ensure_ascii=False))
+
+    if compact_summary_text is not None:
+        updates.append("compact_summary_text = ?")
+        values.append(compact_summary_text)
 
     updates.append("updated_at = CURRENT_TIMESTAMP")
 
@@ -266,66 +317,59 @@ def save_analysis_record(
     repo_config_text: str | None = None,
     session_id: str | None = None,
 ) -> int:
-    """
-    保存一次分析记录，返回自增 record_id。
-
-    说明：
-    - GitHub artifact 参数放在后面，并提供默认值，兼容旧调用方式
-    - session_id 也放在最后，兼容旧调用方式
-    """
+    init_history_db()
     db_path = _get_db_path()
 
     conn = sqlite3.connect(db_path)
     try:
         cursor = conn.execute(
-    """
-    INSERT INTO analysis_history (
-        session_id,
-        task_type,
-        user_query,
-        document_path,
-        retrieved_context,
-        source_text,
-        repo_url,
-        planning_result,
-        summary_result,
-        method_result,
-        strengths_result,
-        limitations_result,
-        conclusion_result,
-        review_result,
-        repo_readme,
-        repo_tree,
-        repo_dependency_text,
-        repo_config_text,
-        final_report,
-        messages_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """,
-    (
-        session_id,
-        task_type,
-        user_query,
-        document_path,
-        retrieved_context,
-        source_text,
-        repo_url,
-        planning_result,
-        summary_result,
-        method_result,
-        strengths_result,
-        limitations_result,
-        conclusion_result,
-        review_result,
-        repo_readme,
-        repo_tree,
-        repo_dependency_text,
-        repo_config_text,
-        final_report,
-        json.dumps(messages, ensure_ascii=False),
-    ),
+            """
+            INSERT INTO analysis_history (
+                session_id,
+                task_type,
+                user_query,
+                document_path,
+                retrieved_context,
+                source_text,
+                repo_url,
+                planning_result,
+                summary_result,
+                method_result,
+                strengths_result,
+                limitations_result,
+                conclusion_result,
+                review_result,
+                repo_readme,
+                repo_tree,
+                repo_dependency_text,
+                repo_config_text,
+                final_report,
+                messages_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                session_id,
+                task_type,
+                user_query,
+                document_path,
+                retrieved_context,
+                source_text,
+                repo_url,
+                planning_result,
+                summary_result,
+                method_result,
+                strengths_result,
+                limitations_result,
+                conclusion_result,
+                review_result,
+                repo_readme,
+                repo_tree,
+                repo_dependency_text,
+                repo_config_text,
+                final_report,
+                json.dumps(messages, ensure_ascii=False),
+            ),
         )
-        
         conn.commit()
         return int(cursor.lastrowid)
     finally:
@@ -333,9 +377,7 @@ def save_analysis_record(
 
 
 def list_analysis_records(limit: int = 20) -> list[dict[str, Any]]:
-    """
-    获取最近的分析记录列表。
-    """
+    init_history_db()
     db_path = _get_db_path()
 
     conn = sqlite3.connect(db_path)
@@ -358,16 +400,13 @@ def list_analysis_records(limit: int = 20) -> list[dict[str, Any]]:
             """,
             (limit,),
         ).fetchall()
-
         return [dict(row) for row in rows]
     finally:
         conn.close()
 
 
 def get_analysis_record(record_id: int) -> dict[str, Any] | None:
-    """
-    根据 record_id 获取单条分析详情。
-    """
+    init_history_db()
     db_path = _get_db_path()
 
     conn = sqlite3.connect(db_path)
@@ -418,86 +457,102 @@ def get_latest_record_by_session(
     session_id: str,
     task_type: str | None = None,
 ) -> dict[str, Any] | None:
-    """
-    根据 session_id 获取最近一条历史记录。
-    可选按 task_type 过滤，比如只取 github_analysis 或 document_analysis。
-    """
+    init_history_db()
     db_path = _get_db_path()
 
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     try:
-        if task_type:
-            row = conn.execute(
-                """
-                SELECT
-                    id,
-                    session_id,
-                    task_type,
-                    user_query,
-                    document_path,
-                    retrieved_context,
-                    source_text,
-                    repo_url,
-                    planning_result,
-                    summary_result,
-                    method_result,
-                    strengths_result,
-                    limitations_result,
-                    conclusion_result,
-                    review_result,
-                    repo_readme,
-                    repo_tree,
-                    repo_dependency_text,
-                    repo_config_text,
-                    final_report,
-                    messages_json,
-                    created_at
-                FROM analysis_history
-                WHERE session_id = ? AND task_type = ?
-                ORDER BY id DESC
-                LIMIT 1
-                """,
-                (session_id, task_type),
-            ).fetchone()
-        else:
-            row = conn.execute(
-                """
-                SELECT
-                    id,
-                    session_id,
-                    task_type,
-                    user_query,
-                    document_path,
-                    source_text,
-                    repo_url,
-                    planning_result,
-                    summary_result,
-                    method_result,
-                    strengths_result,
-                    limitations_result,
-                    conclusion_result,
-                    review_result,
-                    repo_readme,
-                    repo_tree,
-                    repo_dependency_text,
-                    repo_config_text,
-                    final_report,
-                    messages_json,
-                    created_at
-                FROM analysis_history
-                WHERE session_id = ?
-                ORDER BY id DESC
-                LIMIT 1
-                """,
-                (session_id,),
-            ).fetchone()
+        sql = """
+            SELECT
+                id,
+                session_id,
+                task_type,
+                user_query,
+                document_path,
+                retrieved_context,
+                source_text,
+                repo_url,
+                planning_result,
+                summary_result,
+                method_result,
+                strengths_result,
+                limitations_result,
+                conclusion_result,
+                review_result,
+                repo_readme,
+                repo_tree,
+                repo_dependency_text,
+                repo_config_text,
+                final_report,
+                messages_json,
+                created_at
+            FROM analysis_history
+            WHERE session_id = ?
+        """
+        params: list[Any] = [session_id]
 
+        if task_type:
+            sql += " AND task_type = ?"
+            params.append(task_type)
+
+        sql += " ORDER BY id DESC LIMIT 1"
+
+        row = conn.execute(sql, tuple(params)).fetchone()
         if row is None:
             return None
 
         record = dict(row)
         record["messages"] = json.loads(record.pop("messages_json"))
         return record
+    finally:
+        conn.close()
+
+
+def list_analysis_records_by_session(session_id: str) -> list[dict[str, Any]]:
+    init_history_db()
+    db_path = _get_db_path()
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            """
+            SELECT
+                id,
+                session_id,
+                task_type,
+                user_query,
+                document_path,
+                retrieved_context,
+                source_text,
+                repo_url,
+                planning_result,
+                summary_result,
+                method_result,
+                strengths_result,
+                limitations_result,
+                conclusion_result,
+                review_result,
+                repo_readme,
+                repo_tree,
+                repo_dependency_text,
+                repo_config_text,
+                final_report,
+                messages_json,
+                created_at
+            FROM analysis_history
+            WHERE session_id = ?
+            ORDER BY id ASC
+            """,
+            (session_id,),
+        ).fetchall()
+
+        records: list[dict[str, Any]] = []
+        for row in rows:
+            record = dict(row)
+            record["messages"] = json.loads(record.pop("messages_json"))
+            records.append(record)
+        return records
     finally:
         conn.close()

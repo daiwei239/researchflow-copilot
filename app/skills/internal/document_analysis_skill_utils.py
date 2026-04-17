@@ -22,6 +22,7 @@ def build_document_skill_state(**kwargs) -> dict[str, Any]:
     state["limitations_result"] = kwargs.get("limitations_result", "") or ""
     state["conclusion_result"] = kwargs.get("conclusion_result", "") or ""
     state["review_result"] = kwargs.get("review_result", "") or ""
+    state["compact_summary"] = kwargs.get("compact_summary", "") or ""
     return state
 
 

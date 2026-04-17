@@ -233,6 +233,63 @@ class DocumentRegressionTests(unittest.TestCase):
                 )
             )
 
+    def test_document_task_supports_single_item_document_paths(self):
+        records: list[dict] = []
+
+        def _save_analysis_record(**kwargs):
+            record = dict(kwargs)
+            record["id"] = len(records) + 1
+            records.append(record)
+            return record["id"]
+
+        app = FastAPI()
+        app.include_router(routes.router)
+        client = TestClient(app)
+
+        with patch(
+            "app.skills.internal.retrieval_skill.skill.parse_pdf_text",
+            lambda path: "mock single paper text",
+        ), patch(
+            "app.skills.internal.retrieval_skill.skill.analyze_text_quality",
+            lambda text: {
+                "is_suspicious": False,
+                "reason": "ok",
+                "score": 1.0,
+                "stats": {
+                    "length": len(text),
+                    "token_count": 4,
+                    "suspicious_token_ratio": 0.0,
+                    "uppercase_ratio": 0.0,
+                    "chinese_ratio": 0.0,
+                },
+            },
+        ), patch(
+            "app.skills.internal.retrieval_skill.skill.build_retrieved_context",
+            lambda query, text, document_path: (
+                f"MOCK_CONTEXT for {document_path}",
+                {"mocked": True},
+            ),
+        ), patch(
+            "app.skills.internal.document_agent_impls._build_client",
+            _mock_model_client,
+        ), patch.object(
+            routes,
+            "save_analysis_record",
+            _save_analysis_record,
+        ):
+            response = client.post(
+                "/analyze",
+                json={
+                    "task": "document",
+                    "query": "请分析单篇论文",
+                    "document_paths": ["single.pdf"],
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["task_type"], "document_analysis")
+        self.assertEqual(records[0]["task_type"], "document_analysis")
+
 
 if __name__ == "__main__":
     unittest.main()
