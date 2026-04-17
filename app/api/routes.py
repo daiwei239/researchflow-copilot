@@ -6,6 +6,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
 from app.config import get_config
+from app.storage.session_manager import SessionManager
 from app.storage.history_store import (
     get_analysis_record,
     get_latest_record_by_session,
@@ -17,6 +18,7 @@ from app.workflow.state import build_initial_state
 
 
 router = APIRouter()
+session_manager = SessionManager()
 
 
 # ===== 新增：规范化 session_id，避免 Swagger 默认 "string" 污染会话 =====
@@ -89,6 +91,17 @@ class HistoryDetailResponse(BaseModel):
     created_at: str
 
 
+class SessionDetailResponse(BaseModel):
+    session_id: str
+    active_task_type: Optional[str] = None
+    active_mode: Optional[str] = None
+    current_document_paths: Optional[list[str]] = None
+    current_repo_url: Optional[str] = None
+    latest_record_id: Optional[int] = None
+    latest_user_query: Optional[str] = None
+    updated_at: str
+
+
 def _task_to_state_task_type(task: str) -> str:
     mapping = {
         "document": "document_analysis",
@@ -126,10 +139,36 @@ def _run_workflow(state, session_id: str) -> AnalyzeResponse:
         messages=final_state["messages"],
     )
 
+    task_type = final_state["task_type"]
+    document_path = final_state.get("document_path")
+    document_paths = None
+    repo_url = None
+    active_mode = None
+
+    if task_type == "github_analysis":
+        repo_url = final_state.get("repo_url")
+        active_mode = "github_analysis"
+    elif task_type == "document_analysis":
+        active_mode = "single_document"
+        document_paths = [document_path] if document_path else None
+    elif task_type == "compare_analysis":
+        active_mode = "multi_document_compare"
+        document_paths = final_state.get("document_paths")
+
+    session_manager.update_after_run(
+        session_id=session_id,
+        task_type=task_type,
+        user_query=final_state["user_query"],
+        record_id=record_id,
+        document_paths=document_paths,
+        repo_url=repo_url,
+        active_mode=active_mode,
+    )
+
     return AnalyzeResponse(
         record_id=record_id,
         session_id=session_id,
-        task_type=final_state["task_type"],
+        task_type=task_type,
         final_report=final_state["final_report"],
         messages=final_state["messages"],
     )
@@ -164,6 +203,7 @@ def _save_uploaded_pdf(file: UploadFile) -> str:
 def analyze(request: AnalyzeRequest) -> AnalyzeResponse:
     normalized_session_id = _normalize_session_id(request.session_id)
     session_id = normalized_session_id or uuid4().hex
+    session_manager.ensure_session(session_id)
     expected_task_type = _task_to_state_task_type(request.task)
 
     history_record = None
@@ -293,6 +333,7 @@ def analyze_document_upload(
 
         normalized_session_id = _normalize_session_id(session_id)
         real_session_id = normalized_session_id or uuid4().hex
+        session_manager.ensure_session(real_session_id)
 
         return _run_workflow(state, session_id=real_session_id)
 
@@ -320,3 +361,21 @@ def get_history_detail(record_id: int) -> HistoryDetailResponse:
         raise HTTPException(status_code=404, detail="记录不存在。")
 
     return HistoryDetailResponse(**record)
+
+
+@router.get("/sessions/{session_id}", response_model=SessionDetailResponse)
+def get_session_detail(session_id: str) -> SessionDetailResponse:
+    session = session_manager.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="session_id not found")
+
+    return SessionDetailResponse(
+        session_id=session["session_id"],
+        active_task_type=session.get("active_task_type"),
+        active_mode=session.get("active_mode"),
+        current_document_paths=session.get("current_document_paths"),
+        current_repo_url=session.get("current_repo_url"),
+        latest_record_id=session.get("latest_record_id"),
+        latest_user_query=session.get("latest_user_query"),
+        updated_at=session["updated_at"],
+    )

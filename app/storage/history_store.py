@@ -45,6 +45,24 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE analysis_history ADD COLUMN {col} {col_type}")
 
 
+def _deserialize_session_row(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+
+    session = dict(row)
+    current_document_paths_json = session.pop("current_document_paths_json", None)
+
+    if current_document_paths_json:
+        try:
+            session["current_document_paths"] = json.loads(current_document_paths_json)
+        except json.JSONDecodeError:
+            session["current_document_paths"] = []
+    else:
+        session["current_document_paths"] = None
+
+    return session
+
+
 def init_history_db() -> None:
     """
     初始化 SQLite 数据库和表，并做轻量字段迁移。
@@ -101,6 +119,126 @@ def init_history_db() -> None:
         )
 
         _ensure_columns(conn)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_session(session_id: str) -> dict[str, Any] | None:
+    db_path = _get_db_path()
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        row = conn.execute(
+            """
+            SELECT
+                id,
+                session_id,
+                active_task_type,
+                active_mode,
+                current_document_paths_json,
+                current_repo_url,
+                latest_record_id,
+                latest_user_query,
+                latest_report_id,
+                created_at,
+                updated_at
+            FROM analysis_sessions
+            WHERE session_id = ?
+            """,
+            (session_id,),
+        ).fetchone()
+
+        return _deserialize_session_row(row)
+    finally:
+        conn.close()
+
+
+def create_or_get_session(session_id: str) -> dict[str, Any]:
+    existing = get_session(session_id)
+    if existing is not None:
+        return existing
+
+    db_path = _get_db_path()
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            """
+            INSERT INTO analysis_sessions (
+                session_id
+            ) VALUES (?)
+            """,
+            (session_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    created = get_session(session_id)
+    if created is None:
+        raise RuntimeError(f"failed to create session: {session_id}")
+    return created
+
+
+def update_session_state(
+    session_id: str,
+    active_task_type: str | None = None,
+    active_mode: str | None = None,
+    current_document_paths: list[str] | None = None,
+    current_repo_url: str | None = None,
+    latest_record_id: int | None = None,
+    latest_user_query: str | None = None,
+    latest_report_id: int | None = None,
+) -> None:
+    create_or_get_session(session_id)
+
+    updates: list[str] = []
+    values: list[Any] = []
+
+    if active_task_type is not None:
+        updates.append("active_task_type = ?")
+        values.append(active_task_type)
+
+    if active_mode is not None:
+        updates.append("active_mode = ?")
+        values.append(active_mode)
+
+    if current_document_paths is not None:
+        updates.append("current_document_paths_json = ?")
+        values.append(json.dumps(current_document_paths, ensure_ascii=False))
+
+    if current_repo_url is not None:
+        updates.append("current_repo_url = ?")
+        values.append(current_repo_url)
+
+    if latest_record_id is not None:
+        updates.append("latest_record_id = ?")
+        values.append(latest_record_id)
+
+    if latest_user_query is not None:
+        updates.append("latest_user_query = ?")
+        values.append(latest_user_query)
+
+    if latest_report_id is not None:
+        updates.append("latest_report_id = ?")
+        values.append(latest_report_id)
+
+    updates.append("updated_at = CURRENT_TIMESTAMP")
+
+    db_path = _get_db_path()
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            f"""
+            UPDATE analysis_sessions
+            SET {", ".join(updates)}
+            WHERE session_id = ?
+            """,
+            (*values, session_id),
+        )
         conn.commit()
     finally:
         conn.close()
