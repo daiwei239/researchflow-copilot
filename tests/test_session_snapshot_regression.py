@@ -164,6 +164,7 @@ class SessionSnapshotRegressionTests(unittest.TestCase):
             snapshot_payload = snapshot_response.json()
             self.assertEqual(snapshot_payload["active_task_type"], "document_analysis")
             self.assertEqual(snapshot_payload["active_mode"], "single_document")
+            self.assertGreater(snapshot_payload["subagent_trace_count"], 0)
             self.assertEqual(
                 snapshot_payload["active_state_json"]["document_path"],
                 "paper-a.pdf",
@@ -172,6 +173,22 @@ class SessionSnapshotRegressionTests(unittest.TestCase):
                 snapshot_payload["active_state_json"]["retrieved_context"],
                 "SNAPSHOT_CONTEXT::paper-a.pdf",
             )
+
+            subagent_response = self.client.get("/sessions/sess-doc-snapshot/subagents")
+            self.assertEqual(subagent_response.status_code, 200)
+            subagent_payload = subagent_response.json()
+            self.assertTrue(subagent_payload["subagent_traces"])
+            self.assertTrue(subagent_payload["subagent_memory"])
+            first_scope_id = subagent_payload["subagent_traces"][0]["scope_id"]
+            self.assertTrue(first_scope_id)
+
+            trace_response = self.client.get(
+                f"/sessions/sess-doc-snapshot/subagents/{first_scope_id}"
+            )
+            self.assertEqual(trace_response.status_code, 200)
+            trace_payload = trace_response.json()
+            self.assertEqual(trace_payload["trace"]["scope_id"], first_scope_id)
+            self.assertIn("local_memory", trace_payload["trace"])
 
             followup_response = self.client.post(
                 "/analyze",

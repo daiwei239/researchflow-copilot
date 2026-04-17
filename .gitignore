@@ -3,3 +3,5 @@
 /.gitignore
 /data/**
 **/__pycache__/
+test_artifacts/**
+.claude/

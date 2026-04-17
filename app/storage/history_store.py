@@ -60,6 +60,9 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
             "active_state_json": "TEXT",
             "compacted_history_json": "TEXT",
             "compact_summary_text": "TEXT",
+            "subagent_traces_json": "TEXT",
+            "subagent_memory_json": "TEXT",
+            "subagent_compact_text": "TEXT",
             "created_at": "TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP",
             "updated_at": "TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP",
         },
@@ -92,6 +95,14 @@ def _deserialize_session_row(row: sqlite3.Row | None) -> dict[str, Any] | None:
     session["compacted_history"] = _deserialize_json_value(
         session.pop("compacted_history_json", None),
         [],
+    )
+    session["subagent_traces"] = _deserialize_json_value(
+        session.pop("subagent_traces_json", None),
+        [],
+    )
+    session["subagent_memory"] = _deserialize_json_value(
+        session.pop("subagent_memory_json", None),
+        {},
     )
     return session
 
@@ -144,6 +155,9 @@ def init_history_db() -> None:
                 active_state_json TEXT,
                 compacted_history_json TEXT,
                 compact_summary_text TEXT,
+                subagent_traces_json TEXT,
+                subagent_memory_json TEXT,
+                subagent_compact_text TEXT,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
@@ -178,6 +192,9 @@ def get_session(session_id: str) -> dict[str, Any] | None:
                 active_state_json,
                 compacted_history_json,
                 compact_summary_text,
+                subagent_traces_json,
+                subagent_memory_json,
+                subagent_compact_text,
                 created_at,
                 updated_at
             FROM analysis_sessions
@@ -229,6 +246,9 @@ def update_session_state(
     active_state: dict[str, Any] | None = None,
     compacted_history: list[dict[str, Any]] | None = None,
     compact_summary_text: str | None = None,
+    subagent_traces: list[dict[str, Any]] | None = None,
+    subagent_memory: dict[str, Any] | None = None,
+    subagent_compact_text: str | None = None,
 ) -> None:
     init_history_db()
     create_or_get_session(session_id)
@@ -275,6 +295,18 @@ def update_session_state(
     if compact_summary_text is not None:
         updates.append("compact_summary_text = ?")
         values.append(compact_summary_text)
+
+    if subagent_traces is not None:
+        updates.append("subagent_traces_json = ?")
+        values.append(json.dumps(subagent_traces, ensure_ascii=False))
+
+    if subagent_memory is not None:
+        updates.append("subagent_memory_json = ?")
+        values.append(json.dumps(subagent_memory, ensure_ascii=False))
+
+    if subagent_compact_text is not None:
+        updates.append("subagent_compact_text = ?")
+        values.append(subagent_compact_text)
 
     updates.append("updated_at = CURRENT_TIMESTAMP")
 

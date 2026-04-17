@@ -49,6 +49,7 @@ class ResearchFlowState(TypedDict):
     compact_summary: str
 
     messages: Annotated[list[Message], operator.add]
+    subagent_traces: Annotated[list[dict], operator.add]
 
     history_record_id: Optional[int]
     followup_mode: bool
@@ -87,6 +88,7 @@ def build_initial_state(
         "final_report": "",
         "compact_summary": "",
         "messages": [],
+        "subagent_traces": [],
         "history_record_id": None,
         "followup_mode": False,
     }
