@@ -1,0 +1,27 @@
+from app.skills.base import BaseSkill
+from app.skills.internal.document_agent_impls import run_limitations_impl
+from app.skills.internal.document_analysis_skill_utils import run_document_agent_skill
+from app.skills.types import SkillResult
+
+
+class LimitationsSkill(BaseSkill):
+    name = "limitations_skill"
+    description = (
+        "Reuse the existing document limitations sub-agent prompt and logic to summarize "
+        "paper limitations from the current user query and retrieved context."
+    )
+    version = "0.1.0"
+    skill_type = "internal"
+    supported_tasks = ["document_analysis", "paper_limitations", "followup_document_qa"]
+
+    def run(self, **kwargs) -> SkillResult:
+        return run_document_agent_skill(
+            agent_runner=lambda state: run_limitations_impl(
+                user_query=state["user_query"],
+                retrieved_context=state["retrieved_context"],
+                planning_result=state["planning_result"],
+            ),
+            result_field="limitations_result",
+            skill_name=self.name,
+            **kwargs,
+        )

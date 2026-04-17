@@ -1,159 +1,219 @@
 # ResearchFlow Copilot
 
-ResearchFlow Copilot 是一个基于 **LangGraph** 构建的多任务分析助手，面向论文 / 文档分析、岗位 JD 分析和 GitHub 仓库分析等场景，目标是把“输入内容 → 检索/解析 → 多阶段分析 → 最终报告 → 历史持久化”串成一个可扩展的 Agent 工作流系统。
+ResearchFlow Copilot 是一个基于 LangGraph 的多阶段分析项目，当前主要支持三类任务：
 
-当前项目重点不只是“调用大模型生成一段结果”，而是围绕 **多分支任务路由、结构化分析、可追踪执行过程、历史持久化** 来构建一个更接近真实 Agent 系统的原型。
+- `document_analysis`：对论文 PDF 做检索、分解、总结与报告生成
+- `jd_analysis`：对岗位 JD 做结构化分析
+- `github_analysis`：对 GitHub 仓库做上下文抓取与总结分析
 
----
+项目同时提供：
 
-## 项目目标
+- FastAPI 接口
+- CLI 运行入口
+- SQLite 历史记录存储
+- document internal skills 机制
 
-这个项目主要解决三个问题：
+## Current Status
 
-1. **不同类型输入的统一分析**
-   - PDF / 文档
-   - 岗位描述（JD）
-   - GitHub 仓库
+当前 document 主链路已经切换为：
 
-2. **把分析过程做成可编排的工作流**
-   - Dispatcher 做任务识别
-   - 不同任务走不同分析链路
-   - 文档分析支持多 Agent 拆解
-   - GitHub 分析支持仓库结构级分析，而不只是 README 摘要
+`agent entrypoint -> internal skill -> document implementation -> model`
 
-3. **把结果和过程沉淀下来**
-   - 保存最终报告
-   - 保存中间分析结果
-   - 保存 GitHub 抓取到的 artifact
-   - 支持通过历史接口回看分析记录
+这意味着：
 
----
+- workflow 里的 agent 入口函数名保持不变
+- document 子任务执行改为通过 internal skill 调用
+- skill 负责统一返回 `SkillResult`
+- report 仍通过 `ReportRenderSkill` 生成论文风格 Markdown
 
-## 当前已完成功能
+## Project Structure
 
-### 1. 多任务分析入口
-当前支持三类任务：
+核心目录如下：
 
-- **document_analysis**
-  - 面向 PDF / 论文 / 技术文档
-- **jd_analysis**
-  - 面向岗位描述、招聘文本
-- **github_analysis**
-  - 面向 GitHub 仓库链接
+```text
+app/
+  agents/
+    sub_agents/
+      summary_agent.py
+      method_agent.py
+      strengths_agent.py
+      limitations_agent.py
+      conclusion_agent.py
+      reviewer_agent.py
+  api/
+    routes.py
+  skills/
+    base.py
+    types.py
+    registry.py
+    load_internal_skills.py
+    internal/
+      retrieval_skill/
+      github_fetch_skill/
+      report_render_skill/
+      summary_skill/
+      method_skill/
+      innovation_strengths_skill/
+      limitations_skill/
+      conclusion_skill/
+      review_skill/
+      document_agent_impls.py
+      document_analysis_skill_utils.py
+  storage/
+    history_store.py
+  workflow/
+    graph.py
+    state.py
+tests/
+  test_document_regression.py
+```
 
-通过 Dispatcher 节点自动识别任务类型，并分流到对应工作流。
+## Document Workflow
 
----
+`document_analysis` 当前是一个 fan-out / fan-in 的多阶段链路：
 
-### 2. LangGraph 工作流编排
-项目当前使用 LangGraph 搭建分析图，核心链路包括：
+```text
+dispatcher
+  -> retrieval
+  -> planner
+  -> summary
+  -> method
+  -> strengths
+  -> limitations
+  -> conclusion
+  -> reviewer
+  -> report
+```
 
-- `dispatcher`
-- `retrieval`
-- `analysis`
-- `jd_analysis`
-- `github_analysis`
-- `report`
+职责说明：
 
-其中文档分析分支已经升级为更细粒度的多 Agent 结构。
+- `dispatcher`：识别任务类型
+- `retrieval`：解析 PDF、构建或复用 `retrieved_context`
+- `planner`：生成 document 子任务规划
+- `summary`：生成论文摘要
+- `method`：提取核心方法
+- `strengths`：提取创新点与优点
+- `limitations`：总结局限
+- `conclusion`：直接回答当前用户问题
+- `reviewer`：对各子结果做一致性复核
+- `report`：输出最终论文风格报告
 
----
+## Internal Skills
 
-### 3. 文档分析多 Agent 拆解
-`document_analysis` 分支目前不是单一分析节点，而是拆成了多个子阶段：
+当前已注册的 internal skills：
 
-- `planner`
-- `summary`
-- `method`
-- `strengths`
-- `limitations`
-- `conclusion`
-- `reviewer`
+- `RetrievalSkill`
+- `GithubFetchSkill`
+- `ReportRenderSkill`
+- `SummarySkill`
+- `MethodSkill`
+- `InnovationStrengthsSkill`
+- `LimitationsSkill`
+- `ConclusionSkill`
+- `ReviewSkill`
 
-整体流程大致为：
+### Document Skills
 
-`retrieval -> planner -> 多个子分析节点 -> conclusion -> reviewer -> report`
+document analysis 相关的 internal skills 位于 `app/skills/internal/`：
 
-这样做的目标是：
+- `summary_skill`
+- `method_skill`
+- `innovation_strengths_skill`
+- `limitations_skill`
+- `conclusion_skill`
+- `review_skill`
 
-- 让分析结果更结构化
-- 让每个子任务职责更明确
-- 让后续更容易扩展并行执行 / fan-out fan-in
-- 让最终报告更接近正式论文分析格式
+每个 skill 目录下都包含：
 
----
+- `SKILL.md`
+- `skill.py`
 
-### 4. 文档解析与检索增强
-文档分析部分已经具备以下能力：
+这些 skill 的共同特点：
 
-- PDF 上传支持
-- 文档文本提取
-- 向量检索
-- 轻量 rerank
-- 面向分析任务的上下文整合
+- 继承 `BaseSkill`
+- 返回统一 `SkillResult` 结构
+- 保持与当前 document 子任务一致的输入输出字段
 
-当前这部分已经完成了从“输入文档”到“结构化分析报告”的基本闭环。
+统一返回结构：
 
----
+```python
+{
+    "success": bool,
+    "result": Any,
+    "meta": dict,
+    "error": str | None,
+}
+```
 
-### 5. GitHub 仓库增强分析
-`github_analysis` 分支已经从早期“只读 README”升级为“面向完整仓库结构的分析”。
+### Agent to Skill Mapping
 
-当前 GitHub 分析支持抓取并使用以下信息：
+当前 document 子 agent 与 skill 的映射关系：
 
-- `repo_readme`
-- `repo_tree`
-- `repo_dependency_text`
-- `repo_config_text`
+- `run_summary_agent` -> `SummarySkill`
+- `run_method_agent` -> `MethodSkill`
+- `run_strengths_agent` -> `InnovationStrengthsSkill`
+- `run_limitations_agent` -> `LimitationsSkill`
+- `run_conclusion_agent` -> `ConclusionSkill`
+- `run_reviewer_agent` -> `ReviewSkill`
 
-也就是说，分析模型看到的不再只是 README，还包括：
+注意：
 
-- 仓库目录结构
-- 依赖文件内容
-- 配置文件内容
-- 工程化信息
+- `strengths_agent` 的 workflow 输出字段仍然保持 `strengths_result`
+- 主流程 graph 与 state 字段没有被重命名
 
-因此最终报告已经能够覆盖：
+## API Endpoints
 
-- 项目定位
-- 技术栈
-- Agent / Workflow / Memory / RAG 能力判断
-- 学习价值
-- 简历价值
-- 局限性分析
+当前 FastAPI 路由：
 
----
+- `POST /analyze`
+- `POST /analyze-document-upload`
+- `GET /history`
+- `GET /history/{record_id}`
 
-### 6. GitHub artifact 持久化
-GitHub 分支当前已经完成 artifact 持久化打通。
+### 1. Analyze Existing Inputs
 
-当前会被保存到 SQLite 历史记录中的 GitHub 字段包括：
+统一分析入口：
 
-- `repo_url`
-- `repo_readme`
-- `repo_tree`
-- `repo_dependency_text`
-- `repo_config_text`
+```json
+POST /analyze
+{
+  "task": "document",
+  "query": "请总结这篇论文的方法与优点",
+  "document_path": "data/uploads/demo.pdf"
+}
+```
 
-这意味着 GitHub 分析不再只是“一次性调用”，而是已经具备：
+支持：
 
-- 分析结果可回查
-- 仓库上下文可回查
-- 后续支持多轮追问的基础
+- `task=document`
+- `task=jd`
+- `task=github`
 
----
+### 2. Upload PDF and Analyze
 
-### 7. SQLite 历史记录持久化
-项目当前已经接入 SQLite 历史存储，支持保存：
+上传 PDF 并立即走 document 主流程：
 
-- `task_type`
-- `user_query`
-- `document_path`
-- `source_text`
-- `repo_url`
+```http
+POST /analyze-document-upload
+Content-Type: multipart/form-data
+```
 
-以及文档分析相关中间结果：
+表单字段：
 
+- `file`
+- `query`
+- `session_id`
+
+### 3. Follow-up Reuse
+
+document follow-up 支持通过历史记录复用 `retrieved_context`：
+
+- 传 `session_id`
+- 或传 `history_record_id`
+
+follow-up 模式下，系统会优先复用历史：
+
+- `retrieved_context`
 - `planning_result`
 - `summary_result`
 - `method_result`
@@ -162,100 +222,137 @@ GitHub 分支当前已经完成 artifact 持久化打通。
 - `conclusion_result`
 - `review_result`
 
-以及 GitHub 分析相关 artifact：
+## Storage
 
+历史分析结果存储在 SQLite 中，核心字段包括：
+
+- `session_id`
+- `task_type`
+- `user_query`
+- `document_path`
+- `retrieved_context`
+- `planning_result`
+- `summary_result`
+- `method_result`
+- `strengths_result`
+- `limitations_result`
+- `conclusion_result`
+- `review_result`
 - `repo_readme`
 - `repo_tree`
 - `repo_dependency_text`
 - `repo_config_text`
-
-以及最终输出：
-
 - `final_report`
 - `messages_json`
 
----
+## Run Locally
 
-### 8. FastAPI 接口
-当前项目已提供 FastAPI 接口，支持：
+### 1. Install Dependencies
 
-- `/analyze`
-- `/analyze-document-upload`
-- `/history`
-- `/history/{record_id}`
+```bash
+pip install -r requirements.txt
+```
 
-目前通过 `/history/{record_id}` 已经可以回查 GitHub 仓库分析详情，包括保存下来的 artifact。
+### 2. Start API
 
----
+```bash
+uvicorn app.server:app --reload
+```
 
-### 9. CLI 调试方式
-除了 FastAPI 接口外，项目也支持通过命令行直接运行单次分析，便于开发调试。
+启动后可访问：
 
-例如 GitHub 分析场景可以通过传入仓库链接和问题来测试当前工作流输出。
+- `http://127.0.0.1:8000/`
+- `http://127.0.0.1:8000/docs`
 
----
+### 3. Run CLI
 
-## 当前系统能力总结
+示例：
 
-从能力上看，ResearchFlow Copilot 目前已经不是一个简单的“问答脚本”，而更接近一个轻量 Agent 系统原型，具备以下特征：
+```bash
+python -m app.main --task document --document-path data/uploads/demo.pdf --query "请总结这篇论文的方法、优点与局限"
+```
 
-- **任务路由**
-- **多分支工作流**
-- **多 Agent 结构化分析**
-- **文档检索增强**
-- **GitHub 仓库结构级分析**
-- **分析过程可追踪**
-- **SQLite 历史持久化**
-- **FastAPI 服务化接口**
+也可以运行：
 
----
+- `--task jd`
+- `--task github`
 
-## 项目架构概览
+## Environment Variables
 
-当前整体架构可以概括为：
+项目主要使用以下环境变量：
+
+- `MODEL_NAME`
+- `API_KEY`
+- `BASE_URL`
+- `UPLOAD_DIR`
+- `VECTOR_STORE_DIR`
+- `HISTORY_DB_PATH`
+- `EMBEDDING_MODEL`
+- `RAG_CHUNK_SIZE`
+- `RAG_CHUNK_OVERLAP`
+- `RAG_TOP_K`
+
+默认配置定义在 [app/config.py](/d:/DDocuments/researchflow-copilot/app/config.py:1)。
+
+## Regression Validation
+
+已补充 document 回归测试，覆盖以下链路：
+
+1. document 上传分析
+2. document follow-up 复用历史 `retrieved_context`
+3. summary/method/strengths/limitations/conclusion/reviewer 通过 skill 执行
+4. report 输出论文风格报告
+
+测试文件：
+
+[tests/test_document_regression.py](/d:/DDocuments/researchflow-copilot/tests/test_document_regression.py:1)
+
+运行命令：
+
+```bash
+.venv\Scripts\python.exe -m unittest tests.test_document_regression -v
+```
+
+## Mermaid Graph
+
+当前 workflow graph 如下：
 
 ```mermaid
 graph TD;
-        __start__(<p>__start__</p>)
-        dispatcher(dispatcher)
-        retrieval(retrieval)
-        analysis(analysis)
-        jd_analysis(jd_analysis)
-        github_analysis(github_analysis)
-        report(report)
-        unsupported(unsupported)
-        planner(planner)
-        summary(summary)
-        method(method)
-        strengths(strengths)
-        limitations(limitations)
-        conclusion(conclusion)
-        reviewer(reviewer)
-        __end__(<p>__end__</p>)
-        __start__ --> dispatcher;
-        conclusion --> reviewer;
-        dispatcher -.-> github_analysis;
-        dispatcher -.-> jd_analysis;
-        dispatcher -.-> retrieval;
-        dispatcher -.-> unsupported;
-        github_analysis --> report;
-        jd_analysis --> report;
-        limitations --> conclusion;
-        method --> conclusion;
-        planner --> limitations;
-        planner --> method;
-        planner --> strengths;
-        planner --> summary;
-        retrieval --> planner;
-        reviewer --> report;
-        strengths --> conclusion;
-        summary --> conclusion;
-        report --> __end__;
-        unsupported --> __end__;
-        classDef default fill:#f2f0ff,line-height:1.2
-        classDef first fill-opacity:0
-        classDef last fill:#bfb6fc  
-```
-```bash
-uvicorn app.server:app --reload
+    __start__(<p>__start__</p>)
+    dispatcher(dispatcher)
+    retrieval(retrieval)
+    analysis(analysis)
+    jd_analysis(jd_analysis)
+    github_analysis(github_analysis)
+    report(report)
+    unsupported(unsupported)
+    planner(planner)
+    summary(summary)
+    method(method)
+    strengths(strengths)
+    limitations(limitations)
+    conclusion(conclusion)
+    reviewer(reviewer)
+    __end__(<p>__end__</p>)
+    __start__ --> dispatcher;
+    dispatcher -.-> retrieval;
+    dispatcher -.-> jd_analysis;
+    dispatcher -.-> github_analysis;
+    dispatcher -.-> unsupported;
+    retrieval --> planner;
+    planner --> summary;
+    planner --> method;
+    planner --> strengths;
+    planner --> limitations;
+    summary --> conclusion;
+    method --> conclusion;
+    strengths --> conclusion;
+    limitations --> conclusion;
+    conclusion --> reviewer;
+    reviewer --> report;
+    jd_analysis --> report;
+    github_analysis --> report;
+    report --> __end__;
+    unsupported --> __end__;
 ```
